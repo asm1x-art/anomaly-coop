@@ -68,11 +68,13 @@ XRCORE_API xrDebug Debug;
 static bool error_after_dialog = false;
 
 // The co-op world's headless host (-coop_host) has nobody to answer an error box: it ends instead, and its server
-// starts it again (coop-server/src/host.js)
+// starts it again (coop-server/src/host.js). Same for a game without a window (-null_render: bots, tests).
 static int error_box(HWND window, LPCSTR text, LPCSTR caption, UINT type)
 {
-	if (strstr(GetCommandLine(), "-coop_host"))
+	if (strstr(GetCommandLine(), "-coop_host") || strstr(GetCommandLine(), "-null_render"))
 	{
+		if (shared_str_initialized)
+			Msg("! %s: %s", caption, text); // what the box would have said (do_exit's message is nowhere else)
 		FlushLog();
 		TerminateProcess(GetCurrentProcess(), 1);
 	}
@@ -673,6 +675,13 @@ typedef BOOL (WINAPI* MINIDUMPWRITEDUMP)(HANDLE hProcess, DWORD dwPid, HANDLE hF
 
 void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
 {
+    // Wine's MiniDumpWriteDump (9.0) never returns: the game hung in the crash handler instead of ending
+    if (GetProcAddress(GetModuleHandle("ntdll.dll"), "wine_get_version"))
+    {
+        Msg("* no mini dump under Wine");
+        return;
+    }
+
     // firstly see if dbghelp.dll is around and has the function we need
 // look next to the EXE first, as the one in System32 might be old
     // (e.g. Windows 2000)
