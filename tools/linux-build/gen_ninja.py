@@ -374,6 +374,10 @@ CLANG_COMPAT = [
     "-Wno-return-type",
     "-Wno-enum-constexpr-conversion",
     "-Wno-missing-template-arg-list-after-template-kw",
+    # MSVC pastes `a ## [` / `"x" ## "y"` into two plain tokens; clang errors by default
+    "-Wno-invalid-token-paste",
+    # &temporary: MSVC extension, the temporary lives to the end of the full expression
+    "-Wno-address-of-temporary",
 ]
 
 
@@ -383,6 +387,13 @@ def cl_flags(p, meta, opts):
         f.append("/I" + norm(p.dir, d))
     for d in split_list(p.prop("IncludePath")):
         f.append("/I" + norm(p.dir, d))
+    # Windows resolves `..` in an include path lexically, so "../../script_game_object.h" is found
+    # through an /I dir that does not exist (xrGame/OpenAutomate/inc). POSIX needs the dir: create
+    # missing ones inside the repo (empty, git does not see them).
+    for x in f:
+        d = x[2:]
+        if d.startswith(ROOT + os.sep) and not os.path.exists(d):
+            os.makedirs(d, exist_ok=True)
     undef = set(split_list(meta.get("UndefinePreprocessorDefinitions", "")))
     for d in split_list(meta.get("PreprocessorDefinitions", "")):
         if d.split("=")[0] in undef:
@@ -459,6 +470,25 @@ def lang_flags(meta, is_c):
     s = meta.get("LanguageStandard", "Default")
     return ["/TP", {"stdcpp14": "/std:c++14", "stdcpp17": "/std:c++17", "stdcpp20": "/std:c++20",
                     "stdcpplatest": "/std:c++latest"}.get(s, "/std:c++14")]
+
+
+def resolve_include(src, hdr, incdirs):
+    """Where `#include "...<hdr>"` (the first include naming hdr) in src resolves: own dir, then /I."""
+    name = hdr
+    try:
+        with open(src, encoding="latin-1") as fh:
+            for line in fh:
+                m = re.match(r'\s*#\s*include\s*"([^"]+)"', line)
+                if m and os.path.basename(winpath(m.group(1))).lower() == os.path.basename(hdr).lower():
+                    name = winpath(m.group(1))
+                    break
+    except OSError:
+        pass
+    for d in [os.path.dirname(src)] + incdirs:
+        c = os.path.join(d, name)
+        if os.path.isfile(c):
+            return c
+    return None
 
 
 def ninja_escape(s):
@@ -621,8 +651,18 @@ def main():
                 hdr = meta.get("PrecompiledHeaderFile", "stdafx.h")
                 pf = pch_files.get(hdr.lower())
                 if pf and pf[1] == is_c:
-                    fl += [f"/Yu{hdr}", f"/Fp{pf[0]}"]
-                    implicit.append(pf[0])
+                    # MSVC /Yu skips the source up to the include of <hdr> whatever file that
+                    # resolves to; clang resolves it first. Files whose include does not reach the
+                    # creator's header (xrPhysics/tri-colliderknoopc/...: with the PCH clang hangs
+                    # for minutes there) get no PCH and find the creator's header through /I.
+                    cinc, cmeta = pch_creators[hdr.lower()]
+                    want = resolve_include(cinc, hdr, [x[2:] for x in cl_flags(p, cmeta, opts) if x.startswith("/I")])
+                    got = resolve_include(inc, hdr, [x[2:] for x in fl if x.startswith("/I")])
+                    if got and want and os.path.samefile(got, want):
+                        fl += [f"/Yu{hdr}", f"/Fp{pf[0]}"]
+                        implicit.append(pf[0])
+                    elif not got:
+                        fl.append("/I" + os.path.dirname(want or cinc))
             n.append(f"build {ninja_escape(obj)}: cc {ninja_escape(inc)}"
                      + (" | " + " ".join(ninja_escape(x) for x in implicit) if implicit else "") + "\n"
                      f"  flags = {' '.join(q(x) for x in fl)}\n")
@@ -693,8 +733,19 @@ def main():
         ld = ["/machine:x64"]
         ld += [f"/libpath:{d}" for d in dict.fromkeys(libpaths) if os.path.isdir(d)]
         ss = link.get("SubSystem", "")
-        if ss:
+        if ss and ss != "NotSet":
             ld.append("/subsystem:" + ss.lower())
+        elif ctype == "Application":
+            # NotSet: link.exe infers it from the entry points of the linked objects, lld-link also
+            # counts lazy archive members (libjpeg.lib carries the jpeg tools' main) and picks console
+            for inc, meta in p.items_of("ClCompile"):
+                try:
+                    with open(inc, encoding="latin-1") as fh:
+                        if re.search(r"\bw?WinMain\s*\(", fh.read()):
+                            ld.append("/subsystem:windows")
+                            break
+                except OSError:
+                    pass
         if bool_meta(link, "LargeAddressAware"):
             ld.append("/largeaddressaware")
         if link.get("RandomizedBaseAddress", "").lower() == "false":
