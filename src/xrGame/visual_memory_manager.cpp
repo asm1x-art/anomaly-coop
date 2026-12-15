@@ -175,7 +175,7 @@ void CVisualMemoryManager::reload(LPCSTR section)
 	}
 }
 
-IC const CVisionParameters& CVisualMemoryManager::current_state() const
+const CVisionParameters& CVisualMemoryManager::current_state() const
 {
 	if (m_stalker)
 	{
@@ -683,7 +683,7 @@ CVisibleObject* CVisualMemoryManager::visible_object(const CGameObject* game_obj
 	return (&*I);
 }
 
-IC squad_mask_type CVisualMemoryManager::mask() const
+squad_mask_type CVisualMemoryManager::mask() const
 {
 	if (!m_stalker)
 		return (squad_mask_type(-1));

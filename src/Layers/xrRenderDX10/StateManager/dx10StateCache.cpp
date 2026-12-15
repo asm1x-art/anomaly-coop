@@ -148,3 +148,8 @@ dx10StateCache< ID3DxxBlendState , D3D_BLEND_DESC >
 	}
 }
 */
+
+// used from dx10HW.cpp; clang inlines the implicit instantiations here and emits no out-of-line copy
+template void dx10StateCache<ID3DRasterizerState, D3D_RASTERIZER_DESC>::ClearStateArray();
+template void dx10StateCache<ID3DDepthStencilState, D3D_DEPTH_STENCIL_DESC>::ClearStateArray();
+template void dx10StateCache<ID3DBlendState, D3D_BLEND_DESC>::ClearStateArray();

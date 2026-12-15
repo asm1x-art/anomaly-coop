@@ -951,6 +951,20 @@ namespace luabind
 			return std::move(*this);
 		}
 
+#ifdef __clang__
+		// &Derived::base_member has type D Base::* (MSVC deduces T anyway): convert it to D T::*
+		template<typename D, typename B, typename = std::enable_if_t<!std::is_same<B, T>::value && std::is_base_of<B, T>::value>>
+		class_&& def_readonly(const char* name, D B::*member_ptr) &&
+		{
+			return std::move(*this).def_readonly(name, static_cast<D T::*>(member_ptr));
+		}
+
+		template<typename D, typename B, typename = std::enable_if_t<!std::is_same<B, T>::value && std::is_base_of<B, T>::value>>
+		class_&& def_readwrite(const char* name, D B::*member_ptr) &&
+		{
+			return std::move(*this).def_readwrite(name, static_cast<D T::*>(member_ptr));
+		}
+#endif
 		template<typename D>
 		class_&& def_readonly(const char* name, D T::*member_ptr) &&
 		{
