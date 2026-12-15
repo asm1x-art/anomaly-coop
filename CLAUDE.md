@@ -46,6 +46,15 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - An anomaly zone made by `alife_create` alone has no shape and crashes in `CCustomZone::CalcDistanceTo`. Give it a shape via `utils_stpk.get_anom_zone_data` / `set_anom_zone_data` (as `bind_anomaly_field.dyn_anomalies_spawn`), outside `coop.begin_shared`.
 - After a crash Anomaly writes `fatal_ctd_save_N` as the newest save: don't load it, load the last real save.
 
+## Linux build (dev server, clang-cl + lld-link)
+- Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
+- The repo and the xwin SDK must sit on a case-insensitive file system (ext4 casefold volume /srv/cf): sources include `PSAPI.h`, `StdAfx.h` etc.; xwin case symlinks collide on casefold, so splat with `--disable-symlinks --copy`.
+- clang typo correction turns MSVC-style dependent-base types (`const_reference` in xr_vector) into `std::is_reference`: build with `/clang:-fno-spell-checking`.
+- `or`/`and` used as method names (_flags): needs `/permissive` (no C++ operator names) for projects without ConformanceMode.
+- Release code requires `_CPPUNWIND` undefined (xrCore.h) but 3rd-party headers use try/throw: projects with ExceptionHandling=false build with `/EHsc /U_CPPUNWIND`.
+- MSVC-only constructs fixed in source: pointer `> 0` compares, temporaries bound to non-const refs, copy-init through two conversions, member specialisations without `template<>`, explicit instantiation of std:: templates inside another namespace, SSE4.2 intrinsics without the target attribute.
+- PCH: a `/Yu` file must resolve `#include "stdafx.h"` to the PCH header itself (MSVC does not care); see STATE.md.
+
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
 - Engine self-test: `tools/coop_selftest.script`, copied into the game and run with `-coop_selftest`.

@@ -254,8 +254,12 @@ static LJ_AINLINE uint32_t lj_fls(uint32_t x)
   return _CountLeadingZeros(x) ^ 31;
 }
 #else
+#if defined(__clang__)
+#include <intrin.h>  /* clang-cl: its builtins take unsigned long * */
+#else
 unsigned char _BitScanForward(uint32_t *, unsigned long);
 unsigned char _BitScanReverse(uint32_t *, unsigned long);
+#endif
 #pragma intrinsic(_BitScanForward)
 #pragma intrinsic(_BitScanReverse)
 
