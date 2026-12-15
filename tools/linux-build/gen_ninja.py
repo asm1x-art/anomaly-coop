@@ -524,6 +524,8 @@ def main():
     ap.add_argument("--optimize", choices=["project", "none"], default="project",
                     help="'none' compiles with /Od for quick compile checks")
     ap.add_argument("--warnings", action="store_true", help="show compiler warnings (default: /w)")
+    ap.add_argument("--only-warning", action="append", default=[], metavar="NAME",
+                    help="show just this clang warning, e.g. implicit-int-conversion (repeatable)")
     opts = ap.parse_args()
 
     out = os.path.abspath(opts.out)
@@ -571,7 +573,10 @@ def main():
                    "-fms-compatibility", "-fms-extensions"]
     base_cflags += ["/imsvc" + d for d in sys_inc]
     base_cflags += CLANG_COMPAT
-    if not opts.warnings:
+    if opts.only_warning:
+        base_cflags.append("-Wno-everything")
+        base_cflags += ["-W" + w for w in opts.only_warning]
+    elif not opts.warnings:
         base_cflags.append("/w")
 
     n = []
