@@ -34,9 +34,9 @@ Error summary helper on the server: ~/errs <logfile>.
      (xrPhysics/tri-colliderknoopc/*, xrPhysics/dcylinder/*, xrServerEntities/PHNetState.cpp compiled in xrPhysics).
      MSVC /Yu doesn't care; clang does. TODO in gen_ninja.py: for /Yu files, if "stdafx.h" doesn't resolve from the
      file's dir, append `/I<pch creator dir>`; if it resolves to a *different* stdafx.h, decide (drop PCH or /FI).
-  5. xrPhysics/tri-colliderknoopc/dTriCylinder.cpp (and dTriList, dTriSphere) take >3 min each at /O2 —
-     was being measured (compare /Od vs /O2) when the session stopped. Possibly clang optimiser blow-up;
-     try /Od or `#pragma clang optimize` only if it is really pathological.
+  5. xrPhysics/tri-colliderknoopc/dTriCylinder.cpp (and dTriList, dTriSphere) hang for minutes when compiled
+     WITH the PCH, but compile in 1.5 s (both /O2 and /Od) WITHOUT it when `/I src/xrPhysics` is added.
+     So the fix for 4 and 5: such files (stdafx.h not resolvable from their own dir) -> no PCH + `/I<pch creator dir>`.
 - Not yet tried: xrGame (1258 files), render libs, the final lld-link of AnomalyDX11.exe, llvm-rc of resource.rc
   (shim/afxres.h provided), manifest embedding.
 
