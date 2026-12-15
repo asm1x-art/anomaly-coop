@@ -402,6 +402,12 @@
     <ClInclude Include="..\xrRender\ColorMapManager.h">
       <Filter>Core_Target\ColorMap</Filter>
     </ClInclude>
+    <ClInclude Include="..\xrRenderDX10\NullD3D\null_d3d11.h">
+      <Filter>Refactored\HW</Filter>
+    </ClInclude>
+    <ClInclude Include="..\xrRenderDX10\NullD3D\null_d3d11_stubs.h">
+      <Filter>Refactored\HW</Filter>
+    </ClInclude>
     <ClInclude Include="..\xrRender\HW.h">
       <Filter>Refactored\HW</Filter>
     </ClInclude>
@@ -1146,6 +1152,9 @@
       <Filter>Core_Target\ColorMap</Filter>
     </ClCompile>
     <ClCompile Include="..\xrRenderDX10\dx10HW.cpp">
+      <Filter>Refactored\HW</Filter>
+    </ClCompile>
+    <ClCompile Include="..\xrRenderDX10\NullD3D\null_d3d11.cpp">
       <Filter>Refactored\HW</Filter>
     </ClCompile>
     <ClCompile Include="..\xrRender\HWCaps.cpp">

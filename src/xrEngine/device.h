@@ -523,6 +523,9 @@ extern ENGINE_API bool g_bBenchmark;
 // -coop_host: the co-op world's headless host (docs/coop/multiplayer.md). Its window stays hidden and nothing is drawn;
 // frames run at a fixed rate for A-Life and scripts
 extern ENGINE_API bool g_coop_headless;
+// -null_render: no video card needed (a fake D3D11 device, Layers/xrRenderDX10/NullD3D); textures and shaders are
+// not loaded. Implies g_coop_headless (hidden window, nothing drawn, fixed tick) but not the host role
+extern ENGINE_API bool g_null_render;
 
 typedef fastdelegate::FastDelegate0<bool> LOADING_EVENT;
 extern ENGINE_API xr_list<LOADING_EVENT> g_loading_events;

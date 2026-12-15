@@ -18,6 +18,7 @@
 
 #include "StateManager\dx10SamplerStateCache.h"
 #include "StateManager\dx10StateCache.h"
+#include "NullD3D/null_d3d11.h"
 
 #ifndef _EDITOR
 void fill_vid_mode_list(CHW* _hw);
@@ -158,7 +159,10 @@ void CHW::CreateD3D()
     */
 
 #if defined(USE_DX11)
-    R_CHK(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_pFactory)));
+    if (g_null_render)
+        R_CHK(NullD3D::CreateFactory(&m_pFactory)); // no video card (device.h)
+    else
+        R_CHK(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_pFactory)));
 #elif defined(USE_DX10)
     IDXGIFactory* pFactory;
     R_CHK(CreateDXGIFactory(__uuidof(IDXGIFactory), (void**)(&pFactory)));
@@ -564,17 +568,20 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     // create device
     ID3D11Device* device;
     ID3D11DeviceContext* context;
-    R_CHK(D3D11CreateDevice(
-        nullptr,
-        D3D_DRIVER_TYPE_HARDWARE,
-        nullptr,
-        create_device_flags,
-        pFeatureLevels,
-        1,
-        D3D11_SDK_VERSION,
-        &device,
-        &FeatureLevel,
-        &context));
+    if (g_null_render)
+        R_CHK(NullD3D::CreateDevice(&device, &context, &FeatureLevel));
+    else
+        R_CHK(D3D11CreateDevice(
+            nullptr,
+            D3D_DRIVER_TYPE_HARDWARE,
+            nullptr,
+            create_device_flags,
+            pFeatureLevels,
+            1,
+            D3D11_SDK_VERSION,
+            &device,
+            &FeatureLevel,
+            &context));
 
     R_CHK(device->QueryInterface(&pDevice));
     R_CHK(context->QueryInterface(&pContext));

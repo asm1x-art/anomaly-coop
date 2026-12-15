@@ -20,6 +20,7 @@
 #include "D3DX10Core.h"
 #include "r4_taa.h"
 #include "dlss.h"
+#include "../xrRenderDX10/NullD3D/null_d3d11.h"
 
 const char* r_dlss_status_name() { return dlss::status_name(dlss::get_status()); }
 
@@ -1312,6 +1313,38 @@ public:
 static inline bool match_shader_id(LPCSTR const debug_shader_id, LPCSTR const full_shader_id,
                                    FS_FileSet const& file_set, string_path& result);
 
+// -null_render: nothing is compiled; each shader is an empty one of its kind (no constants), a vertex shader gets an
+// empty input signature for its input layouts
+static HRESULT null_shader(LPCSTR pTarget, void*& result)
+{
+	switch (pTarget[0])
+	{
+	case 'p':
+		return HW.pDevice->CreatePixelShader(nullptr, 0, 0, &((SPS*)result)->ps);
+	case 'v':
+	{
+		SVS* vs = (SVS*)result;
+		const HRESULT hr = HW.pDevice->CreateVertexShader(nullptr, 0, 0, &vs->vs);
+		ID3DBlob* signature = NullD3D::CreateBlob(16);
+		vs->signature = dxRenderDeviceRender::Instance().Resources->_CreateInputSignature(signature);
+		_RELEASE(signature);
+		return hr;
+	}
+	case 'g':
+		return HW.pDevice->CreateGeometryShader(nullptr, 0, 0, &((SGS*)result)->gs);
+	case 'c':
+		((SCS*)result)->sh = ShaderTypeTraits<SCS>::CreateHWShader(nullptr, 0);
+		return S_OK;
+	case 'h':
+		((SHS*)result)->sh = ShaderTypeTraits<SHS>::CreateHWShader(nullptr, 0);
+		return S_OK;
+	case 'd':
+		((SDS*)result)->sh = ShaderTypeTraits<SDS>::CreateHWShader(nullptr, 0);
+		return S_OK;
+	}
+	return E_FAIL;
+}
+
 HRESULT CRender::shader_compile(
 	LPCSTR name,
 	DWORD const* pSrcData,
@@ -1321,6 +1354,9 @@ HRESULT CRender::shader_compile(
 	DWORD Flags,
 	void*& result)
 {
+	if (g_null_render)
+		return null_shader(pTarget, result);
+
 	D3D_SHADER_MACRO defines [128];
 	int def_it = 0;
 	char c_smapsize [32];
