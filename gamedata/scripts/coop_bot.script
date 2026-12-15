@@ -1,0 +1,342 @@
+-- Co-op: bots for network tests (task "Null render and headless clients").
+-- A game started with -coop_bot <scenario> plays the scenario from mod_system_coop.ltx [coop_bot_<scenario>] once it
+-- is in the world: wait, walk around, spawn things and pick them up, save, change level. Meant for games without a
+-- window (-null_render: no video card) next to a host and other bots, but works in a normal game too.
+-- Every step goes into $app_data_root$/<status_file> (one line each) and the log ("[coop bot] ..."), so a test driver
+-- can follow it. Without -coop_bot nothing here runs.
+--
+--   AnomalyDX11.exe -null_render -coop_connect 127.0.0.1:7777 bot1 -coop_auto -coop_pick_save newest -coop_bot walk
+
+local S = "coop_bot"
+
+local scenario = nil -- the scenario's name from the command line, nil: not a bot
+local steps = {}     -- { action, args... } from the scenario's section
+local step = 0       -- the step running now
+local state = nil    -- the running step's own data
+local started_at = 0 -- time_global() the step started
+local first_update = false
+
+local function cfg_float(key, default)
+	return ini_sys:r_float_ex(S, key) or default
+end
+
+local function cfg_bool(key, default)
+	return ini_sys:r_bool_ex(S, key, default)
+end
+
+function active()
+	if scenario == nil then
+		scenario = string.match(command_line() or "", "%-coop_bot%s+([%w_]+)") or false
+	end
+	return scenario ~= false
+end
+
+local function status(text)
+	printf("[coop bot] %s", text)
+	local name = ini_sys:r_string_ex(S, "status_file") or "coop_bot_status.txt"
+	local f = io.open(getFS():update_path("$app_data_root$", name), "a")
+	if f then
+		f:write(string.format("%d %s %s\n", os.time(), level.present() and level.name() or "-", text))
+		f:close()
+	end
+end
+
+local function load_steps()
+	steps = {}
+	local sec = "coop_bot_" .. scenario
+	if not ini_sys:section_exist(sec) then
+		status("no scenario section " .. sec)
+		return
+	end
+	local i = 1
+	while true do
+		local line = ini_sys:r_string_ex(sec, "step_" .. i)
+		if not line then
+			break
+		end
+		local parts = {}
+		for p in string.gmatch(line, "[^,]+") do
+			parts[#parts + 1] = p:match("^%s*(.-)%s*$")
+		end
+		steps[#steps + 1] = parts
+		i = i + 1
+	end
+	status(string.format("scenario %s: %d steps", scenario, #steps))
+end
+
+-------------------------------------------------------------------------------
+-- moving
+
+local INVALID_LVID = 4294967295
+
+-- a random point of the AI grid within radius of the centre, nil when none is found
+local function random_point(centre, radius)
+	for _ = 1, 20 do
+		local a = math.random() * 2 * math.pi
+		local r = math.random() * radius
+		local p = vector():set(centre.x + math.cos(a) * r, centre.y, centre.z + math.sin(a) * r)
+		local lv = level.vertex_id(p)
+		if lv and lv < INVALID_LVID then
+			return level.vertex_position(lv)
+		end
+	end
+	return nil
+end
+
+local function face(target)
+	local dir = vector():set(target.x, 0, target.z):sub(vector():set(db.actor:position().x, 0, db.actor:position().z))
+	if dir:magnitude() > 0.01 then
+		db.actor:set_actor_direction(-dir:normalize():getH())
+	end
+end
+
+local function forward(on)
+	local dik = bind_to_dik(key_bindings.kFWD)
+	if on then
+		level.press_action(dik)
+	else
+		level.release_action(dik)
+	end
+end
+
+-- walk, radius, seconds: random points around where the step started, with the forward key; a leg that makes no
+-- progress (stuck, or input does not reach the actor) is done by small teleports along the line instead
+local function walk_update(st, dt)
+	local pos = db.actor:position()
+	if not st.target or pos:distance_to_xz(st.target) < 1.5 or time_global() - st.leg_at > 30000 then
+		st.target = random_point(st.centre, st.radius)
+		st.leg_at, st.check_at, st.check_pos, st.teleport = time_global(), time_global(), vector():set(pos), false
+		if not st.target then
+			return
+		end
+		st.legs = st.legs + 1
+	end
+	face(st.target)
+	if st.teleport then
+		local dir = vector():set(st.target):sub(pos)
+		local len = dir:magnitude()
+		local stepm = math.min(len, cfg_float("teleport_speed", 2.5) * dt / 1000)
+		local p = vector():set(pos):add(dir:normalize():mul(stepm))
+		local lv = level.vertex_id(p)
+		if lv and lv < INVALID_LVID then
+			p.y = level.vertex_position(lv).y
+		end
+		db.actor:set_actor_position(p)
+		return
+	end
+	if not st.holding then
+		forward(true)
+		st.holding = true
+	end
+	if time_global() - st.check_at > 3000 then
+		if pos:distance_to(st.check_pos) < 0.5 then
+			forward(false)
+			st.holding = false
+			st.teleport = true
+			st.teleports = st.teleports + 1
+		end
+		st.check_at, st.check_pos = time_global(), vector():set(pos)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- steps: start(args) -> state or nil (done at once), update(state, dt) -> true when done, finish(state)
+
+local actions = {}
+
+actions.wait = {
+	start = function(a)
+		return { ms = (tonumber(a[2]) or 5) * 1000 }
+	end,
+	update = function(st)
+		return time_global() - started_at >= st.ms
+	end,
+}
+
+actions.walk = {
+	start = function(a)
+		return { centre = vector():set(db.actor:position()), radius = tonumber(a[2]) or 20,
+			ms = (tonumber(a[3]) or 60) * 1000, legs = 0, teleports = 0 }
+	end,
+	update = function(st, dt)
+		walk_update(st, dt)
+		return time_global() - started_at >= st.ms
+	end,
+	finish = function(st)
+		if st.holding then
+			forward(false)
+		end
+		return string.format("legs %d, by teleport %d", st.legs, st.teleports)
+	end,
+}
+
+-- spawn, section, count: on the ground at the bot's feet
+actions.spawn = {
+	start = function(a)
+		local sec, n = a[2], tonumber(a[3]) or 1
+		if not sec or not ini_sys:section_exist(sec) then
+			status("spawn: no section " .. tostring(sec))
+			return nil
+		end
+		local lv = db.actor:level_vertex_id()
+		for _ = 1, n do
+			alife_create(sec, db.actor:position(), lv, db.actor:game_vertex_id())
+		end
+		status(string.format("spawned %d %s", n, sec))
+		return nil
+	end,
+}
+
+-- pickup, radius: take every item lying that near (waits a moment for fresh spawns to come online)
+actions.pickup = {
+	start = function(a)
+		return { radius = tonumber(a[2]) or 5, at = time_global() + 2000 }
+	end,
+	update = function(st)
+		if time_global() < st.at then
+			return false
+		end
+		local n = 0
+		level.iterate_nearest(db.actor:position(), st.radius, function(obj)
+			if obj and IsItem(obj) and not obj:parent() then
+				db.actor:take_item(obj)
+				n = n + 1
+			end
+			return false
+		end)
+		st.taken = n
+		return true
+	end,
+	finish = function(st)
+		return string.format("took %d", st.taken or 0)
+	end,
+}
+
+-- save, name: our character's save on the server (coop.request_save)
+actions.save = {
+	start = function(a)
+		coop.request_save(a[2] or "bot")
+		status("save requested: " .. (a[2] or "bot"))
+		return nil
+	end,
+}
+
+-- travel, smart terrain: a level change to that smart terrain (another level)
+actions.travel = {
+	start = function(a)
+		local smart = SIMBOARD and SIMBOARD.smarts_by_names[a[2] or ""]
+		if not smart then
+			status("travel: no smart terrain " .. tostring(a[2]))
+			return nil
+		end
+		status("travel to " .. a[2])
+		-- the level change may start the scripts afresh: the next level's first update goes on after this step
+		local f = io.open(getFS():update_path("$app_data_root$", "coop_bot_resume.txt"), "w")
+		if f then
+			f:write(step, "\n")
+			f:close()
+		end
+		ChangeLevel(smart.position, smart.m_level_vertex_id, smart.m_game_vertex_id, VEC_ZERO)
+		return nil -- the scenario goes on with the next step on the new level (actor_on_first_update)
+	end,
+}
+
+-- quit: the game ends (the test driver sees it in the status file)
+actions.quit = {
+	start = function()
+		status("quit")
+		get_console():execute("flush")
+		get_console():execute("quit")
+		return nil
+	end,
+}
+
+local function next_step()
+	while true do
+		step = step + 1
+		if step > #steps then
+			if not cfg_bool("loop", true) or #steps == 0 then
+				status("scenario done")
+				step = #steps + 1
+				return
+			end
+			step = 1
+		end
+		local s = steps[step]
+		local act = actions[s[1]]
+		if not act then
+			status("unknown action " .. tostring(s[1]))
+		else
+			started_at = time_global()
+			status(string.format("step %d: %s", step, table.concat(s, ", ")))
+			state = act.start(s)
+			if state then
+				state.act = act
+				return
+			end
+			if s[1] == "travel" then
+				return -- wait for the new level
+			end
+		end
+	end
+end
+
+local last_update = 0
+local mem_at = 0
+
+local function actor_on_update()
+	if not first_update or step > #steps then
+		return
+	end
+	local now = time_global()
+	local dt = last_update > 0 and now - last_update or 0
+	last_update = now
+	if now - mem_at > cfg_float("mem_log_s", 60) * 1000 then
+		mem_at = now
+		status(string.format("lua memory %.1f MB", collectgarbage("count") / 1024))
+	end
+	if not state then
+		return
+	end
+	local timeout = cfg_float("step_timeout_s", 600) * 1000
+	local done = state.act.update(state, dt) or now - started_at > timeout
+	if done then
+		local result = state.act.finish and state.act.finish(state)
+		status(string.format("step %d done%s", step, result and (": " .. result) or ""))
+		state = nil
+		next_step()
+	end
+end
+
+local function actor_on_first_update()
+	first_update = true
+	last_update = 0
+	status(string.format("in the world as %s on %s", coop and coop.my_name() or "?", level.name()))
+	if #steps == 0 then
+		load_steps()
+	end
+	state = nil
+	local resume = getFS():update_path("$app_data_root$", "coop_bot_resume.txt")
+	local f = io.open(resume, "r")
+	if f then
+		local n = tonumber(f:read("*l") or "")
+		f:close()
+		os.remove(resume)
+		if n and steps[n] and steps[n][1] == "travel" then
+			step = n
+			return next_step()
+		end
+	end
+	if step == 0 or (steps[step] and steps[step][1] == "travel") then
+		next_step()
+	end
+end
+
+function on_game_start()
+	if not active() then
+		return
+	end
+	math.randomseed(os.time())
+	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+end

@@ -540,3 +540,30 @@ npc_wait_s           = 4     ; real s: an NPC who wants a shut door of the airlo
 open_ignores_bodies  = true  ; an open door goes through NPCs and loose things (as it does while it moves): no body pushes it shut
 door_swing_m         = 1.6   ; m from a door's hinge: its leaf's sweep
 npc_aside_m          = 3     ; m: an NPC standing still in an open door's sweep (not on his way through) is moved this far from it
+
+; Bots (coop_bot.script): a game started with -coop_bot <scenario> plays [coop_bot_<scenario>] once in the world, for
+; network tests (with -null_render it needs no video card). A step is step_N = action, arguments:
+;   wait, s | walk, radius m, s | spawn, section, count | pickup, radius m | save, name | travel, smart terrain | quit
+[coop_bot]
+status_file     = coop_bot_status.txt ; in $app_data_root$: one line per step for the test driver
+loop            = true  ; after the last step the scenario starts again
+step_timeout_s  = 600   ; real s: a step that has not finished by then is given up
+teleport_speed  = 2.5   ; m/s of a walk leg the forward key does not move (stuck, no input)
+mem_log_s       = 60    ; real s between "lua memory" lines in the status file
+
+; walks around its place, spawns medkits, picks them up, saves
+[coop_bot_walk]
+step_1 = wait, 10
+step_2 = walk, 30, 60
+step_3 = spawn, medkit, 2
+step_4 = pickup, 5
+step_5 = save, bot
+step_6 = walk, 30, 120
+
+; Cordon -> Garbage and back, walking in between
+[coop_bot_travel]
+step_1 = wait, 10
+step_2 = walk, 20, 30
+step_3 = travel, gar_smart_terrain_3_5
+step_4 = walk, 20, 30
+step_5 = travel, esc_smart_terrain_2_12
