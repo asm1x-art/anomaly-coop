@@ -320,10 +320,12 @@ class Project:
 def parse_sln(sln, sln_config):
     text = open(sln, encoding="utf-8-sig").read()
     projects = {}
-    for m in re.finditer(r'^Project\("\{[^}]+\}"\) = "([^"]+)", "([^"]+)", "(\{[^}]+\})"', text, re.M):
-        name, rel, guid = m.groups()
+    deps = {}  # ProjectDependencies: build order only (MSVC links such libs by name, #pragma comment)
+    for m in re.finditer(r'^Project\("\{[^}]+\}"\) = "([^"]+)", "([^"]+)", "(\{[^}]+\})"(.*?)^EndProject', text, re.M | re.S):
+        name, rel, guid, body = m.groups()
         if rel.endswith(".vcxproj"):
             projects[guid.upper()] = (name, norm(os.path.dirname(sln), rel))
+            deps[guid.upper()] = [g.upper() for g in re.findall(r"^\s*(\{[^}]+\}) = \{", body, re.M)]
     cfg = {}
     for m in re.finditer(r"^\s*(\{[^}]+\})\.%s\.(ActiveCfg|Build\.0) = ([^|\r\n]+)\|(\S+)" % re.escape(sln_config), text, re.M):
         guid, kind, c, p = m.groups()
@@ -331,7 +333,7 @@ def parse_sln(sln, sln_config):
         e["config"], e["platform"] = c.strip(), p.strip()
         if kind == "Build.0":
             e["build"] = True
-    return projects, cfg
+    return projects, cfg, deps
 
 
 # --------------------------------------------------------------------------------------------
@@ -525,11 +527,11 @@ def main():
     opts = ap.parse_args()
 
     out = os.path.abspath(opts.out)
-    os.makedirs(out, exist_ok=True)
+    os.makedirs(os.path.join(out, "lib"), exist_ok=True)  # /libpath dirs are kept only if they exist
     sln = os.path.abspath(opts.sln)
     sln_dir = os.path.dirname(sln)
     sln_name = os.path.splitext(os.path.basename(sln))[0]
-    projects, cfg = parse_sln(sln, opts.config + "|" + opts.platform)
+    projects, cfg, sln_deps = parse_sln(sln, opts.config + "|" + opts.platform)
 
     loaded = {}
     by_path = {}
@@ -718,6 +720,19 @@ def main():
             order.append(r)
             stack.extend(refs(r))
         libs = [lib_outputs[r.guid] for r in order if r.guid in lib_outputs]
+        # libraries the .sln only orders before this project (linked by name through #pragma comment
+        # or AdditionalDependencies): implicit inputs, so a clean build has them before the link
+        seen, stack, after = set(), list(sln_deps.get(p.guid, [])), []
+        for r in order:
+            stack.extend(sln_deps.get(r.guid, []))
+        while stack:
+            g = stack.pop(0)
+            if g in seen:
+                continue
+            seen.add(g)
+            if g in lib_outputs and lib_outputs[g] not in libs:
+                after.append(lib_outputs[g])
+            stack.extend(sln_deps.get(g, []))
         libpaths = [os.path.join(out, "lib")]
         extra = []
         for r in order:
@@ -783,7 +798,7 @@ def main():
         ext = ".dll" if ctype == "DynamicLibrary" else ".exe"
         target = os.path.join(out, "bin", p.prop("TargetName") + ext)
         n.append(f"build {ninja_escape(target)}: link {' '.join(ninja_escape(x) for x in objs + res)} | "
-                 f"{' '.join(ninja_escape(x) for x in libs)}\n"
+                 f"{' '.join(ninja_escape(x) for x in libs + after)}\n"
                  f"  ldflags = {' '.join(q(x) for x in ld)}\n"
                  f"  rsp = {rsp(objs + res + libs + list(dict.fromkeys(deps)))}\n")
         n.append(f"build {pname}: phony {ninja_escape(target)}\n\n")
