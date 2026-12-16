@@ -273,7 +273,7 @@ end
 local function world_set_up()
 	local ini = ini_file("items\\settings\\dynamic_item_spawn.ltx")
 	local sim = alife()
-	for id = 1, 65534 do
+	for _, id in ipairs(sim:object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se_obj = sim:object(id)
 		if se_obj and ini:line_exist("replace_items", se_obj:name()) then
 			return false
