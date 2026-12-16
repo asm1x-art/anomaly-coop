@@ -59,6 +59,10 @@ namespace coop
 
 	// a level is running: world changes can be applied and sent (not while loading or tearing down)
 	bool world_ready();
+	// A load of a save on the level that runs (CGamePersistent eQuickLoad: a world gone back to a save) removes the
+	// level's objects with bReady still true: the actor's whole inventory gets detached, and was sent as dropped on
+	// the ground. Between on and off nothing is sent; world_ready() is false.
+	void set_removing_objects(bool on);
 
 	// sends an object to the others as a whole, as when our actor takes something new
 	void share_object(CSE_ALifeDynamicObject* object);

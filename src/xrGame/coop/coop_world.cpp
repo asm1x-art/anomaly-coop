@@ -96,10 +96,14 @@ namespace coop
 	}
 
 	// A running level: loading a save attaches thousands of items, and while a level is torn down
-	// (quitting, changing levels) the actor's whole inventory gets detached. bReady is false in both.
+	// (quitting, changing levels) the actor's whole inventory gets detached. bReady is false in both; a load on the
+	// same level (eQuickLoad) keeps it true while it removes the objects: g_removing_objects.
+	static bool g_removing_objects = false;
+	void set_removing_objects(bool on) { g_removing_objects = on; }
+
 	static bool level_running()
 	{
-		return g_pGameLevel && g_pGameLevel->bReady && g_actor && ai().get_alife();
+		return !g_removing_objects && g_pGameLevel && g_pGameLevel->bReady && g_actor && ai().get_alife();
 	}
 
 	bool world_ready()

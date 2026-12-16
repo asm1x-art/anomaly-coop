@@ -333,6 +333,10 @@ local function on_drop(npc, item)
 	if not (in_coop() and npc and item) or (item:parent() and item:parent():id() ~= npc:id()) then
 		return
 	end
+	-- a level torn down or loaded again detaches the actor's whole inventory: not a drop
+	if coop.level_running and not coop.level_running() then
+		return
+	end
 	-- the game where it happened says it: our actor's drop, or an NPC's on a level we run (not a puppet's)
 	if npc:id() ~= AC_ID and not coop.is_authority(level.name()) then
 		return

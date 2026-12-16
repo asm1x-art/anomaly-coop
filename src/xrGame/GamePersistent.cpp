@@ -2,6 +2,7 @@
 #include "coop/coop_save.h"
 #include "coop/coop_net.h"
 #include "coop/coop_time.h"
+#include "coop/coop_world.h"
 #include "gamepersistent.h"
 #include "../xrEngine/fmesh.h"
 #include "../xrEngine/xr_ioconsole.h"
@@ -930,7 +931,10 @@ void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 
 		LPSTR saved_name = (LPSTR)(P1);
 
+		// the actor's things get detached as its objects go: not drops for the co-op world (coop_world.h)
+		coop::set_removing_objects(true);
 		Level().remove_objects();
+		coop::set_removing_objects(false);
 		game_sv_Single* game = smart_cast<game_sv_Single*>(Level().Server->game);
 		R_ASSERT(game);
 		game->restart_simulator(saved_name);

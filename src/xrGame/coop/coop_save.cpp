@@ -1196,6 +1196,6 @@ namespace coop
 			actor->set_health(g_record.health);
 
 		Msg("[coop] world loaded with our character in place of '%s'%s", g_loading_owner.c_str(),
-		    my_shadow ? "" : g_join_requested ? " (new character)" : " (no shadow of ours in the save)");
+		    my_shadow ? "" : g_new_character ? " (new character)" : " (no shadow of ours in the save)");
 	}
 }
