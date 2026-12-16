@@ -10,10 +10,9 @@ import { WORLD, RULES, FACTION_NAMES, setSetting, setFaction, saveLabel, yesNo, 
 import { createClock } from './clock.js';
 import { createBuildCheck } from './builds.js';
 import { createNews, NEWS_FACT, DEFAULT_NEWS_TYPES } from './news.js';
-import { NET_DEFAULTS, createNetStats, countIn, createOutbox, createThrottle } from './replication.js';
+import { NET_DEFAULTS, createNetStats, countIn, createOutbox, createNpcReplication, parseNpcStates } from './replication.js';
 
 const PUBLIC_NEWS = 30; // the newest news in the public status
-const NPC_BURST_MS = 50; // the parts of one NPC snapshot come in one frame of the authority's game
 
 // hostSecret: the world's host (the headless game host.js starts) says it in its HELLO; null: no host is let in
 // journalOverlapMs: how long before a save's upload began the journal keeps its changes (tests make it 0).
@@ -30,6 +29,7 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
   // how states go out (replication.js, server.cfg [net])
   const netCfg = { ...NET_DEFAULTS, ...netConfig };
   const netStats = createNetStats();
+  const npcRepl = createNpcReplication(netCfg, netStats);
   const storage = openStorage(dataDir, log);
   // the world's important news, for the launchers (news.js)
   const news = createNews({ load: () => storage.loadNews(), save: (list) => storage.saveNews(list),
@@ -160,10 +160,16 @@ tests=1` : ''));
     if (queue) {
       const at = queue.indexOf(id);
       if (at !== -1) queue.splice(at, 1);
-      if (!queue.length) levels.delete(client.level);
+      if (!queue.length) {
+        levels.delete(client.level);
+        // nobody runs its NPCs now: what the games were sent of them goes too
+        npcRepl.drop(client.level);
+        for (const c of clients.values()) c.npcView?.delete(client.level);
+      }
       if (at === 0) changed = true;
     }
     client.level = level;
+    client.npcView = new Map(); // NPCs of another level: what it had goes with the level it left
     if (level) {
       if (!levels.has(level)) {
         levels.set(level, []);
@@ -826,7 +832,7 @@ tests=1` : ''));
             return refuse(REFUSED.FULL, max);
           }
           client = { send, out, name, state: null, host: isHost, socket, since: Date.now(), drop: link.drop,
-            peerSent: new Map(), throttle: createThrottle() };
+            peerSent: new Map(), npcView: new Map(), where: null };
           clients.set(id, client);
           names.set(id, name);
           storage.saveClientNames(names);
@@ -879,6 +885,11 @@ tests=1` : ''));
             break;
           }
           client.state = Buffer.from(payload);
+          { // where its player is, for the NPCs near it (replication.js)
+            const at = payload.indexOf(0) + 1;
+            client.where = at > 0 && payload.length >= at + 12 ?
+              [payload.readFloatLE(at), payload.readFloatLE(at + 4), payload.readFloatLE(at + 8)] : null;
+          }
           // before the state: a game that sees a player on its level knows by then who runs it
           if (moveToLevel(id, client, readStringZ(payload, 0))) {
             log(`[${id}] '${client.name}' is on ${client.level}, run by '${clients.get(levels.get(client.level)[0]).name}'`);
@@ -1224,17 +1235,28 @@ tests=1` : ''));
           broadcast(id, type, Buffer.concat([u32(id), payload]));
           break;
         case M.NPC_STATES: {
-          // a level's NPCs: for the players on it, and the host (it follows which squads are online where)
-          // the host only keeps track of the squads: once a host_npc_ms (all parts of one snapshot)
-          const level = readStringZ(payload, 0);
-          const relayed = Buffer.concat([u32(id), payload]);
+          // a level's NPCs from its authority (one that was it a moment ago may still send): kept here, and passed on
+          // to the players on that level as near and as changed they are, to the host once a host_npc_ms
+          const msg = parseNpcStates(payload);
+          if (!msg) {
+            log(`[${id}] a bad NPC_STATES message, ignored`);
+            break;
+          }
+          if (levels.get(msg.level)?.[0] !== id) {
+            netStats.notAuthority = (netStats.notAuthority ?? 0) + 1;
+            break;
+          }
+          if (!npcRepl.take(id, msg)) break;
+          const now = Date.now();
           for (const [cid, c] of clients) {
-            if (cid === id || !(c.host || c.level === level)) continue;
-            if (c.host && !c.throttle(`npc:${id}:${level}`, netCfg.host_npc_ms, NPC_BURST_MS)) {
+            if (cid === id || !(c.host || c.level === msg.level)) continue;
+            // a backed-up link: nothing this time, the next snapshot goes against what it really got
+            if (c.out.backedUp()) {
               netStats.skipped++;
               continue;
             }
-            c.out.state(`npc:${id}:${level}`, id, type, relayed, NPC_BURST_MS);
+            for (const m of npcRepl.messages(msg.level, c.npcView, now, { where: c.where, host: c.host }))
+              c.send(M.NPC_REPL, m);
           }
           break;
         }

@@ -8,8 +8,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { startServer } from '../src/server.js';
 import { M, encodeText } from '../src/protocol.js';
-import { createOutbox, createThrottle, createNetStats } from '../src/replication.js';
-import { simGame, roundTrip, actorState } from '../bench/netsim.js';
+import { createOutbox, createNetStats, encodeDelta, applyDelta, HELI_ENTITY } from '../src/replication.js';
+import { simGame, roundTrip, actorState, npcWorld, npcStates, npcBlob, npcReceiver } from '../bench/netsim.js';
 
 const options = (net = {}, extra = {}) => ({ port: 0, host: '127.0.0.1', log: () => {}, net, ...extra,
   dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'coop-repl-')) });
@@ -38,20 +38,15 @@ function fakeSocket() {
 
 test('outbox: states wait while the link is backed up, the newest one per key goes when it drains', () => {
   const socket = fakeSocket();
-  let t = 0;
   const stats = createNetStats();
-  const out = createOutbox(socket, { congestBytes: 100, stats, now: () => t });
+  const out = createOutbox(socket, { congestBytes: 100, stats });
   assert.equal(out.state('peer:1', 1, M.PEER_STATE, Buffer.from('a')), true);
   socket.writableLength = 500;
   out.state('peer:1', 1, M.PEER_STATE, Buffer.from('b'));
-  t = 100;
   out.state('peer:1', 1, M.PEER_STATE, Buffer.from('c')); // takes b's place
-  out.state('npc:1', 1, M.NPC_STATES, Buffer.from('1'));
-  t = 120;
-  out.state('npc:1', 1, M.NPC_STATES, Buffer.from('2'), 50); // the same snapshot's second part: kept with it
   out.state('peer:2', 2, M.PEER_STATE, Buffer.from('d'));
   assert.deepEqual(socket.written, [M.PEER_STATE]);
-  assert.equal(out.heldCount(), 3);
+  assert.equal(out.heldCount(), 2);
   // an event from player 1: its held states are older and must not come after it
   out.send(M.ENTITY_DEATH, Buffer.alloc(4), 1);
   assert.equal(out.heldCount(), 1);
@@ -60,19 +55,6 @@ test('outbox: states wait while the link is backed up, the newest one per key go
   assert.deepEqual(socket.written, [M.PEER_STATE, M.ENTITY_DEATH, M.PEER_STATE]);
   assert.equal(stats.replaced, 1);
   assert.equal(stats.out[M.PEER_STATE].messages, 2);
-});
-
-test('throttle: once an interval per key, a burst with the first, a tenth of slack', () => {
-  let t = 0;
-  const allow = createThrottle(() => t);
-  assert.equal(allow('k', 1000, 50), true);
-  t = 30;
-  assert.equal(allow('k', 1000, 50), true); // the same burst
-  t = 200;
-  assert.equal(allow('k', 1000, 50), false);
-  assert.equal(allow('other', 1000, 50), true);
-  t = 950; // a sender at the very rate, a little early
-  assert.equal(allow('k', 1000, 50), true);
 });
 
 test('a player on another level hears where a player is once a peer_other_level_ms, at once when it changes level', async () => {
@@ -108,32 +90,134 @@ test('a player on another level hears where a player is once a peer_other_level_
   }
 });
 
-test('the host gets a level\'s NPC stream once a host_npc_ms, all parts of a snapshot; the players on it every time', async () => {
-  const server = await startServer(options({ host_npc_ms: 5000 }, { hostSecret: 'f00d' }));
+test('delta: the changed words, the last one short; stepped over without a base', () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (const size of [1, 4, 5, 13, 119, 300]) {
+    const base = Buffer.from(Array.from({ length: size }, () => Math.floor(rnd() * 256)));
+    const blob = Buffer.from(base);
+    for (let i = 0; i < size; i++) if (rnd() < 0.2) blob[i] ^= 0x5a;
+    const delta = Buffer.concat([encodeDelta(base, blob), Buffer.from('tail')]);
+    const got = applyDelta(base, delta, 0);
+    assert.deepEqual(got.blob, blob);
+    assert.equal(delta.toString('latin1', got.at), 'tail');
+    const blind = applyDelta(null, delta, 0);
+    assert.equal(blind.blob, null);
+    assert.equal(blind.at, got.at);
+  }
+});
+
+// a level's authority with its NPCs and players about it, the world's host; snapshots every tickMs
+async function npcScene(port, { net, ticks, tickMs = 100, world = npcWorld(), host = true } = {}) {
+  const a = await game(port, 'a');
+  const near = await game(port, 'near');
+  const far = await game(port, 'far');
+  const other = await game(port, 'other');
+  const h = host ? await game(port, 'h', { secret: 'f00d' }) : null;
+  a.send(M.ACTOR_STATE, actorState('l01_escape', [0, 12, 0], 0));
+  await roundTrip(a);
+  near.send(M.ACTOR_STATE, actorState('l01_escape', [10, 12, 0], 0));
+  far.send(M.ACTOR_STATE, actorState('l01_escape', [190, 12, 190], 0));
+  other.send(M.ACTOR_STATE, actorState('l02_garbage', [0, 0, 0], 0));
+  const all = [a, near, far, other, ...(h ? [h] : [])];
+  for (const g of all) await roundTrip(g);
+  const views = Object.fromEntries([['near', near], ['far', far], ['other', other], ...(h ? [['h', h]] : [])]
+    .map(([k, g]) => [k, npcReceiver(g)]));
+  const send = () => npcStates('l01_escape', world.npcs).forEach((m) => a.send(M.NPC_STATES, m));
+  for (let i = 0; i < ticks; i++) {
+    world.step(tickMs / 1000);
+    send();
+    await wait(tickMs);
+  }
+  return { a, near, far, other, h, all, views, world, send };
+}
+
+const truth = (world) => new Map(world.npcs.map((n) => [n.id, npcBlob(n)]));
+
+test('NPCs: every game on the level ends with the authority\'s very blocks, near ones every snapshot, far ones less often; none to other levels', async () => {
+  const server = await startServer(options({ host_npc_ms: 1000 }, { hostSecret: 'f00d' }));
   const { port } = server.address();
   try {
-    const a = await game(port, 'a');
-    const b = await game(port, 'b');
-    const h = await game(port, 'h', { secret: 'f00d' });
-    a.send(M.ACTOR_STATE, actorState('l01_escape', [0, 0, 0], 0));
-    b.send(M.ACTOR_STATE, actorState('l01_escape', [5, 0, 0], 0));
-    for (const g of [a, b, h]) await roundTrip(g);
-    for (const g of [b, h]) g.reset();
-    for (let i = 0; i < 5; i++) {
-      a.send(M.NPC_STATES, Buffer.concat([level('l01_escape'), Buffer.from('part one')]));
-      a.send(M.NPC_STATES, Buffer.concat([level('l01_escape'), Buffer.from('part two')]));
-      await wait(80);
+    const s = await npcScene(port, { ticks: 30 });
+    // the world stands still: the far ones and the host catch up too
+    for (let i = 0; i < 12; i++) {
+      s.send();
+      await wait(100);
     }
-    await roundTrip(a);
-    for (const g of [b, h]) await roundTrip(g);
-    assert.equal(b.got[M.NPC_STATES].messages, 10);
-    assert.equal(h.got[M.NPC_STATES].messages, 2);
+    for (const g of s.all) await roundTrip(g);
+    const want = truth(s.world);
+    for (const name of ['near', 'far', 'h']) {
+      const v = s.views[name];
+      const got = v.levels.get('l01_escape');
+      assert.equal(v.stale, 0, `${name}: no record on a base it did not have`);
+      for (const [id, blob] of want) assert.deepEqual(got.get(id)?.blob, blob, `${name}: NPC ${id}`);
+      assert.deepEqual(got.get(HELI_ENTITY)?.blob, Buffer.from([0]));
+    }
+    assert.equal(s.views.other.records, 0);
+    // most NPCs are far from both players: well under a record per NPC and snapshot; the host fewer still
+    const most = 36 * (want.size + 1);
+    for (const name of ['near', 'far']) assert.ok(s.views[name].records < most / 2, `${name}: ${s.views[name].records} of ${most}`);
+    assert.ok(s.views.h.records < s.views.far.records / 2, `${s.views.h.records} vs ${s.views.far.records}`);
   } finally {
     closeAll(server);
   }
 });
 
-test('a backed-up link: NPC states in between are dropped, an event is not, and no older state comes after it', async () => {
+test('NPCs: one the authority no longer has goes (GONE), a non-authority\'s snapshot is ignored, a big level comes in several messages', async () => {
+  const server = await startServer(options());
+  const { port } = server.address();
+  try {
+    const world = npcWorld({ stalkers: 250, monsters: 50 });
+    const s = await npcScene(port, { ticks: 3, world, host: false });
+    await roundTrip(s.near);
+    assert.ok(s.near.got[M.NPC_REPL].messages >= 3, 'over 15000 bytes: split');
+    assert.equal(s.views.near.levels.get('l01_escape').size, 301);
+    world.npcs.splice(0, 10);
+    s.send();
+    await wait(50);
+    await roundTrip(s.near);
+    assert.equal(s.views.near.levels.get('l01_escape').size, 291);
+    assert.equal(s.views.near.gone, 10);
+    // the far player is no authority: what it says of the level's NPCs changes nothing
+    const before = s.near.got[M.NPC_REPL].messages;
+    npcStates('l01_escape', []).forEach((m) => s.far.send(M.NPC_STATES, m));
+    await roundTrip(s.far);
+    await roundTrip(s.near);
+    assert.equal(s.near.got[M.NPC_REPL].messages, before);
+    assert.equal(s.views.near.levels.get('l01_escape').size, 291);
+  } finally {
+    closeAll(server);
+  }
+});
+
+test('NPCs: a game that left the level and came back starts from full blocks; npc_delta 0 sends only full ones', async () => {
+  for (const delta of [true, false]) {
+    const server = await startServer(options({ npc_delta: delta }));
+    const { port } = server.address();
+    try {
+      const s = await npcScene(port, { ticks: 5, host: false });
+      s.near.send(M.ACTOR_STATE, actorState('l02_garbage', [0, 0, 0], 0));
+      await roundTrip(s.near);
+      s.views.near.levels.clear(); // its game dropped them with the level
+      s.near.send(M.ACTOR_STATE, actorState('l01_escape', [10, 12, 0], 0));
+      await roundTrip(s.near);
+      for (let i = 0; i < 3; i++) {
+        s.world.step(0.1);
+        s.send();
+        await wait(100);
+      }
+      await roundTrip(s.near);
+      assert.equal(s.views.near.stale, 0);
+      const got = s.views.near.levels.get('l01_escape');
+      for (const [id, blob] of truth(s.world))
+        if (Math.hypot(blob.readFloatLE(0) - 10, blob.readFloatLE(8)) <= 50) assert.deepEqual(got.get(id)?.blob, blob);
+    } finally {
+      closeAll(server);
+    }
+  }
+});
+
+test('a backed-up link: states in between are dropped, an event is not, and no older state comes after it', async () => {
   const server = await startServer(options({ congest_kb: 1 }));
   const { port } = server.address();
   try {
@@ -143,14 +227,14 @@ test('a backed-up link: NPC states in between are dropped, an event is not, and 
     b.send(M.ACTOR_STATE, actorState('l01_escape', [5, 0, 0], 0));
     for (const g of [a, b]) await roundTrip(g);
     const order = [];
-    b.on(M.NPC_STATES, (p) => order.push(p.readUInt32LE(p.indexOf(0, 4) + 1)));
+    // the x of a's position: which state it was
+    b.on(M.PEER_STATE, (p) => order.push(p.readFloatLE(p.indexOf(0, p.indexOf(0, 4) + 1) + 1)));
     b.on(M.ENTITY_DEATH, () => order.push('death'));
     b.socket.pause(); // a link that takes nothing for a while
-    const big = Buffer.alloc(8000);
+    const padding = Buffer.alloc(8000); // states this big fill the kernel's buffers sooner
     const sent = 4000; // loopback buffers in the kernel take ~10 MB before the server sees a backlog
     for (let i = 0; i < sent; i++) {
-      big.writeUInt32LE(i, 0);
-      a.send(M.NPC_STATES, Buffer.concat([level('l01_escape'), big]));
+      a.send(M.ACTOR_STATE, Buffer.concat([actorState('l01_escape', [i, 0, 0], 0), padding]));
       if (i === 3000) a.send(M.ENTITY_DEATH, Buffer.alloc(30));
       if (i % 100 === 0) await wait(5);
     }

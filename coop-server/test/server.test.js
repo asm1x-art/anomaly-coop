@@ -657,11 +657,16 @@ test('a level NPC stream goes to the players on that level and the host only', a
     await settle(b);
     await settle(c);
     await settle(h);
-    a.send(M.NPC_STATES, Buffer.concat([encodeText('l01_escape'), Buffer.from([0]), Buffer.from('npcs')]));
+    // protocol 29: a snapshot of one part with one NPC (replication.js); the server passes it on as NPC_REPL
+    const npc = Buffer.alloc(14);
+    npc.writeUInt32LE(77, 0);
+    npc.writeUInt16LE(8, 4);
+    a.send(M.NPC_STATES, Buffer.concat([encodeText('l01_escape'), Buffer.from([0, 0, 0, 0, 1, 1, 0]), npc]));
     await settle(a);
-    assert.equal((await until(b, M.NPC_STATES)).payload.readUInt32LE(0), a.roles.at(-1));
-    await until(h, M.NPC_STATES);
-    assert.ok(!(await drain(c)).includes(M.NPC_STATES));
+    const repl = await until(b, M.NPC_REPL);
+    assert.equal(repl.payload.readUInt32LE('l01_escape'.length + 3), 77);
+    await until(h, M.NPC_REPL);
+    assert.ok(!(await drain(c)).includes(M.NPC_REPL));
     for (const x of [a, b, c, h]) x.socket.destroy();
   } finally {
     server.close();

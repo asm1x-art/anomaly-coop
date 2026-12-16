@@ -2,7 +2,8 @@
 // states in the engine's own byte layouts (coop_net.cpp send_actor_state + coop_puppet.cpp write_look,
 // coop_npc.cpp write_state), and count what reaches them by message type.
 import net from 'node:net';
-import { M, PROTOCOL_VERSION, encode, createDecoder, encodeText } from '../src/protocol.js';
+import { M, PROTOCOL_VERSION, encode, createDecoder, encodeText, readStringZ } from '../src/protocol.js';
+import { NPC_KIND, HELI_ENTITY, applyDelta } from '../src/replication.js';
 
 const z = (s) => Buffer.concat([encodeText(s), Buffer.from([0])]);
 const f32 = (...values) => {
@@ -146,4 +147,57 @@ export function npcBlob(n) {
 // protocol 28: NPC_STATES as the authority sends it, every NPC in full (no helicopters: their count 0)
 export function npcStatesLegacy(level, npcs) {
   return Buffer.concat([z(level), u16(npcs.length), ...npcs.map((n) => Buffer.concat([u32(n.id), npcBlob(n)])), u8(0)]);
+}
+
+// protocol 29: a snapshot as the authority sends it (coop_npc.cpp send_states): parts of at most perPart NPCs, the
+// helicopters' block (HELI_ENTITY) in the first
+let snapshotSeq = 0;
+export function npcStates(level, npcs, { perPart = 100, heli = Buffer.from([0]) } = {}) {
+  const snapshot = snapshotSeq++ & 0xffff;
+  const entities = [...npcs.map((n) => [n.id, npcBlob(n)]), ...(heli ? [[HELI_ENTITY, heli]] : [])];
+  const parts = Math.max(1, Math.ceil(entities.length / perPart));
+  const out = [];
+  for (let part = 0; part < parts; part++) {
+    const these = entities.slice(part * perPart, (part + 1) * perPart);
+    out.push(Buffer.concat([z(level), u16(snapshot), u8(part), u8(parts), u16(these.length),
+      ...these.map(([id, blob]) => Buffer.concat([u32(id), u16(blob.length), blob]))]));
+  }
+  return out;
+}
+
+// A game's side of NPC_REPL, as coop_npc.cpp on_npc_repl does it: the blocks it has (level -> Map id ->
+// { seq, blob, at }), records left be when their base is another, and the GONE ones.
+export function npcReceiver(game) {
+  const r = { levels: new Map(), stale: 0, gone: 0, records: 0 };
+  game.on(M.NPC_REPL, (p) => {
+    const level = readStringZ(p, 0);
+    let at = p.indexOf(0) + 1;
+    if (!r.levels.has(level)) r.levels.set(level, new Map());
+    const bases = r.levels.get(level);
+    for (let count = p.readUInt16LE(at), i = (at += 2, 0); i < count; i++) {
+      const id = p.readUInt32LE(at);
+      const kind = p[at + 4];
+      const seq = p[at + 5];
+      at += 6;
+      r.records++;
+      const base = bases.get(id);
+      if (kind === NPC_KIND.FULL) {
+        const size = p.readUInt16LE(at);
+        bases.set(id, { seq, blob: Buffer.from(p.subarray(at + 2, at + 2 + size)), at: Date.now() });
+        at += 2 + size;
+      } else if (kind === NPC_KIND.DELTA) {
+        const next = applyDelta(base?.blob ?? null, p, at);
+        at = next.at;
+        if (!next.blob || base.seq !== ((seq - 1) & 0xff)) r.stale++;
+        else bases.set(id, { seq, blob: next.blob, at: Date.now() });
+      } else if (kind === NPC_KIND.SAME) {
+        if (!base || base.seq !== seq) r.stale++;
+        else base.at = Date.now();
+      } else if (kind === NPC_KIND.GONE) {
+        bases.delete(id);
+        r.gone++;
+      }
+    }
+  });
+  return r;
 }

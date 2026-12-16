@@ -38,6 +38,12 @@ const LIMITS = {
   peer_other_level_ms: [0, 60000],
   host_npc_ms: [0, 60000],
   congest_kb: [1, 64 * 1024],
+  npc_near_m: [0, 10000],
+  npc_mid_m: [0, 10000],
+  npc_mid_ms: [0, 10000],
+  npc_far_ms: [0, 10000],
+  npc_cut_m: [0, 10000], // 0: no cut
+  npc_keyframe_ms: [100, 600000],
 };
 
 const ENV = { COOP_PORT: ['server', 'port'], COOP_HTTP_PORT: ['server', 'admin_port'], COOP_ADMIN_PASSWORD: ['server', 'admin_password'],
@@ -78,6 +84,13 @@ pause_when_empty = 1   # больше не действует: живёт ли �
 peer_other_level_ms = 1000  # мс: где игрок, слышат игроки других уровней (и в меню) не чаще этого
 host_npc_ms = 1000          # мс: как часто хост получает NPC уровней (ему нужно только следить за отрядами)
 congest_kb = 64             # КБ: у игры столько ждёт отправки — канал забит, состояния ждут, старые выбрасываются
+npc_near_m = 50             # м: NPC ближе этого к игроку приходят ему с каждым снимком власти уровня (10 раз в секунду)
+npc_mid_m = 120             # м: до этого — не чаще npc_mid_ms, дальше — не чаще npc_far_ms
+npc_mid_ms = 200
+npc_far_ms = 400            # меньше npc_fresh_ms игр (mod_system_coop.ltx [coop_net]), иначе дальние NPC мигают
+npc_cut_m = 0               # м: дальше этого NPC не шлём вовсе; 0 — шлём всех. Только больше радиуса онлайна игр!
+npc_keyframe_ms = 3000      # мс: полный блок NPC не реже этого, между ними — только изменения
+npc_delta = 1               # 1 — шлём изменения, 0 — каждый раз блок целиком
 
 [telegram]
 token =                # токен бота от @BotFather; пусто — без бота
