@@ -123,3 +123,16 @@ test('config: [net], how states go out (replication.js), with its limits', () =>
   assert.equal(c.net.congest_kb, 64);
   assert.equal(c.warnings.length, 1);
 });
+
+test('config: [anticheat] is off by default; its keys, with their limits', () => {
+  const dir = tempDir();
+  assert.deepEqual(load(dir).anticheat, { enabled: false, kick_after: 0, money_transfer_max: 1000000, money_hour_max: 5000000,
+    spawn_per_minute: 600, spawn_burst: 3000, spawn_deny: '' });
+  fs.writeFileSync(path.join(dir, 'server.cfg'), ['[anticheat]', 'enabled = 1', 'kick_after = 5', 'money_transfer_max = 0',
+    'spawn_burst = 0', 'spawn_deny = dev_*, af_compass'].join('\n'));
+  const c = load(dir);
+  assert.deepEqual(c.anticheat, { enabled: true, kick_after: 5, money_transfer_max: 0, money_hour_max: 5000000,
+    spawn_per_minute: 600, spawn_burst: 3000, spawn_deny: 'dev_*, af_compass' });
+  assert.equal(c.warnings.length, 1);
+  assert.match(c.warnings[0], /spawn_burst: "0" is not a whole number from 1 to 1000000/);
+});

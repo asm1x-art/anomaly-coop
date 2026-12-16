@@ -320,6 +320,9 @@ ${HELP}`);
     host_up: () => 'Хост запущен.',
     save_failed: (e) => `Мир не сохранился${detail(e, 'reason') ? `: ${detail(e, 'reason')}` : '.'}`,
     crash: (e) => `Вылет у ${detail(e, 'name')}: ${detail(e, 'title')}${e?.count > 1 ? ` (${e.count}-й раз)` : ''}`,
+    // the anti-cheat (anticheat.js): a player's first violation of a session, and a drop
+    cheat: (e) => `Античит: ${detail(e, 'name')} — ${detail(e, 'why')}. Отклонено; дальше только в data/anticheat.log`,
+    cheat_kick: (e) => `Античит отключил ${detail(e, 'name')}: ${e?.count} нарушений`,
   };
   if (typeof coop.on === 'function') {
     for (const [event, text] of Object.entries(NEWS)) coop.on(event, (e) => notify(text(e)));

@@ -4,8 +4,10 @@ import { isSea } from 'node:sea';
 import { RULE_LIMITS } from './settings.js';
 import { DEFAULT_NEWS_TYPES } from './news.js';
 import { NET_DEFAULTS } from './replication.js';
+import { ANTICHEAT_DEFAULTS, ANTICHEAT_LIMITS } from './anticheat.js';
 
 // server.cfg: how the server runs (ports, password, where the world is kept, the host, the Telegram bot).
+// [anticheat]: anticheat.js, off by default.
 // The world's own settings are not here: they are in data/settings.json, changed on the admin page or by the bot.
 // "[section]" lines, "key = value" lines; "#" starts a comment, at the start of a line or after a space
 // (so a password may hold a "#", just not " #"). An empty value is the default.
@@ -24,6 +26,7 @@ const DEFAULTS = {
   host: { game_dir: '', exe: 'bin\\AnomalyDX11.exe', args: '', autosave_minutes: 5, pause_when_empty: true },
   telegram: { token: '', admins: [] },
   net: { ...NET_DEFAULTS },
+  anticheat: { ...ANTICHEAT_DEFAULTS },
 };
 
 // [min, max] of the numbers
@@ -48,6 +51,7 @@ const LIMITS = {
   npc_far_ms: [0, 10000],
   npc_cut_m: [0, 10000], // 0: no cut
   npc_keyframe_ms: [100, 600000],
+  ...ANTICHEAT_LIMITS,
 };
 
 const ENV = { COOP_PORT: ['server', 'port'], COOP_HTTP_PORT: ['server', 'admin_port'], COOP_ADMIN_PASSWORD: ['server', 'admin_password'],
@@ -100,6 +104,15 @@ npc_far_ms = 400            # меньше npc_fresh_ms игр (mod_system_coop.
 npc_cut_m = 0               # м: дальше этого NPC не шлём вовсе; 0 — шлём всех. Только больше радиуса онлайна игр!
 npc_keyframe_ms = 3000      # мс: полный блок NPC не реже этого, между ними — только изменения
 npc_delta = 1               # 1 — шлём изменения, 0 — каждый раз блок целиком
+
+[anticheat]
+enabled = 0                 # античит: 1 — сервер проверяет, что игры шлют другим, и отклоняет подделки; 0 — выключен, никаких проверок
+kick_after = 0              # нарушений за сессию до отключения игрока; 0 — не отключать (только отклонять и писать в data/anticheat.log)
+money_transfer_max = 1000000  # денег одним переводом другому игроку (сделка, перевод из КПК); 0 — без предела
+money_hour_max = 5000000    # денег от одного игрока другим за час; 0 — без предела
+spawn_per_minute = 600      # новых предметов от одной игры в минуту в среднем; 0 — без предела
+spawn_burst = 3000          # ...и разом (вернувшийся персонаж заново создаёт свои вещи)
+spawn_deny =                # секции, которые игра игрока создать не может, через запятую; «имя*» — все, что начинаются с имени
 
 [telegram]
 token =                # токен бота от @BotFather; пусто — без бота
