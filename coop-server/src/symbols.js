@@ -260,7 +260,7 @@ function run(cmd, args, input) {
 // "X:\...\src\xrGame\Weapon.cpp" -> "src/xrGame/Weapon.cpp": the build machine's folders are of no use here
 export function shortPath(p) {
   if (!p) return null;
-  const s = String(p).replace(/\\/g, '/');
+  const s = path.posix.normalize(String(p).replace(/\\/g, '/'));
   const at = s.toLowerCase().lastIndexOf('/src/');
   return at >= 0 ? s.slice(at + 1) : s.split('/').slice(-3).join('/');
 }

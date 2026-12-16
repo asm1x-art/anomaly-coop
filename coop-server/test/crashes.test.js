@@ -253,6 +253,7 @@ test('symbol store: exe by timestamp+size, map next to it, PDB by GUID+age; fram
 
   assert.deepEqual(readMap(MAP).names, ['crasher', 'caller', 'outer']);
   assert.equal(shortPath('X:\\coop\\xray-monolith\\src\\xrGame\\Weapon.cpp'), 'src/xrGame/Weapon.cpp');
+  assert.equal(shortPath('/srv/x/src/xrEngine/../xrCore/xrDebug.h'), 'src/xrCore/xrDebug.h');
   assert.throws(() => readPdbId(Buffer.alloc(100)), /not a PDB/);
 });
 
