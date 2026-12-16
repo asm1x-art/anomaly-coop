@@ -124,9 +124,17 @@ position:
 direction:
     direction in which the ray will be fired
 ]]--
+local lua_cpp_native = rawget(_G, "lua_cpp") -- co-op engine helpers (task 7); nil on old engines
+
 function geometry_ray:get(position, direction)    
     if position == nil or direction == nil then
         return nil
+    end
+
+    -- co-op: the same query and result table in one engine call ([lua_cpp] native_geometry_ray)
+    local native = lua_cpp_native
+    if native and native.geometry_ray_on and not self.visualize then
+        return native.geometry_ray_get(self.ray, position, direction, self.ray_range, self.contact_range, self.distance_offset)
     end
 
     local position = vector():set(position)

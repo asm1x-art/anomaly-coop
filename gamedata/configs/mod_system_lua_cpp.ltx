@@ -10,6 +10,9 @@ skip_unused_engine_callbacks = true ; the engine does not build Lua tables for b
 native_helpers               = true ; hot Lua loops done by the engine (lua_cpp.*), now: the monster loop of
                                     ; aaaa_script_fixes_mp anomaly_restrictor_update (monsters near anomalies, every
                                     ; frame). false: the Lua loops. console: lua_native_helpers 0/1
+native_geometry_ray          = true ; demonized_geometry_ray geometry_ray:get (parkour, weapon tilt, surface normals: up to
+                                    ; ~45 rays a parkour check) in one engine call instead of ~10 and two vectors.
+                                    ; console: lua_native_geometry_ray 0/1
 hf_freeze_max_tries          = 300  ; Hideout Furniture (bind_hf_base/bind_hf_static): frames its freeze event retries an
                                     ; object without a physics shell before giving up (was: every frame, for ever)
 meat_look_ms                 = 100  ; meat_spoiling: real ms between two looks at the game time (was every frame; it

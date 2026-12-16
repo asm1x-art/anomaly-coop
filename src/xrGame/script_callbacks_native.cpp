@@ -11,6 +11,8 @@
 #include "script_lua_cpp_helpers.h"
 #include "Level.h"
 #include "Entity.h"
+#include "raypick.h"
+#include <luabind/detail/convert_to_lua.hpp>
 #include "script_engine.h"
 #include "ai_space.h"
 #include "../xrEngine/xr_ioconsole.h"
@@ -20,7 +22,8 @@ namespace
 {
 	int g_native_callbacks = 1; // [lua_cpp] native_callbacks, console lua_native_callbacks
 	int g_skip_unused = 1;      // [lua_cpp] skip_unused_engine_callbacks, console lua_skip_unused_callbacks
-	int g_native_helpers = 1;   // [lua_cpp] native_helpers, console lua_native_helpers: lua_cpp.* loops in C++
+	int g_native_helpers = 1;   // [lua_cpp] native_helpers, console lua_native_helpers: lua_cpp.alive_within
+	int g_native_ray = 1;       // [lua_cpp] native_geometry_ray, console lua_native_geometry_ray: geometry_ray:get
 	int g_prof_top = 40;        // [lua_cpp] prof_top: lines in a lua_prof report
 	bool g_settings_read = false;
 
@@ -38,6 +41,8 @@ namespace
 			g_skip_unused = pSettings->r_bool(s, "skip_unused_engine_callbacks") ? 1 : 0;
 		if (pSettings->line_exist(s, "native_helpers"))
 			g_native_helpers = pSettings->r_bool(s, "native_helpers") ? 1 : 0;
+		if (pSettings->line_exist(s, "native_geometry_ray"))
+			g_native_ray = pSettings->r_bool(s, "native_geometry_ray") ? 1 : 0;
 		if (pSettings->line_exist(s, "prof_top"))
 			g_prof_top = pSettings->r_s32(s, "prof_top");
 	}
@@ -237,15 +242,20 @@ namespace
 		return lua_gettop(L) - 2;
 	}
 
-	// names of the lua_cpp helpers' switches (lua_cpp.<name> = native_helpers)
-	const char* const helper_flags[] = {"alive_within_on"};
+	// the lua_cpp helpers' switches: lua_cpp.<flag> = value
+	struct helper_flag_t
+	{
+		const char* flag;
+		const int* value;
+	};
+	const helper_flag_t helper_flags[] = {{"alive_within_on", &g_native_helpers}, {"geometry_ray_on", &g_native_ray}};
 
 	void set_helper_flags(lua_State* L, int table)
 	{
-		for (const char* f : helper_flags)
+		for (const helper_flag_t& f : helper_flags)
 		{
-			lua_pushboolean(L, !!g_native_helpers);
-			lua_setfield(L, table, f);
+			lua_pushboolean(L, !!*f.value);
+			lua_setfield(L, table, f.flag);
 		}
 	}
 
@@ -266,6 +276,55 @@ namespace
 		return true;
 	}
 
+	// luabind value at a stack index (a ray_pick, a vector)
+	template <class T>
+	T stack_cast(lua_State* L, int idx)
+	{
+		lua_pushvalue(L, idx);
+		::luabind::detail::lua_reference ref;
+		ref.set(L);
+		::luabind::object o(L, ref, true);
+		return ::luabind::object_cast<T>(o);
+	}
+
+	bool ray_query(lua_State* L, int ray_idx, const float pos[3], const float dir[3], float& raw)
+	{
+		CRayPick* pick = stack_cast<CRayPick*>(L, ray_idx);
+		Fvector p = {pos[0], pos[1], pos[2]}, d = {dir[0], dir[1], dir[2]};
+		pick->set_position(p);
+		pick->set_direction(d);
+		const bool ok = pick->query();
+		raw = pick->get_distance();
+		return ok;
+	}
+
+	void ray_read_vec(lua_State* L, int idx, float out[3])
+	{
+		const Fvector v = stack_cast<Fvector>(L, idx);
+		out[0] = v.x;
+		out[1] = v.y;
+		out[2] = v.z;
+	}
+
+	void ray_push_vec(lua_State* L, const float v[3])
+	{
+		::luabind::detail::convert_to_lua(L, Fvector().set(v[0], v[1], v[2]));
+	}
+
+	void ray_set_result_fields(lua_State* L, int ray_idx, int t)
+	{
+		CRayPick* pick = stack_cast<CRayPick*>(L, ray_idx);
+		if (CScriptGameObject* o = pick->get_object())
+		{
+			::luabind::detail::convert_to_lua(L, o);
+			lua_setfield(L, t, "object");
+		}
+		lua_pushinteger(L, pick->get_element());
+		lua_setfield(L, t, "element");
+		::luabind::detail::convert_to_lua(L, pick->get_result());
+		lua_setfield(L, t, "result");
+	}
+
 	// ---------------------------------------------------------------- console
 	class CCC_LuaNativeCallbacks : public CCC_Integer
 	{
@@ -278,15 +337,16 @@ namespace
 		}
 	};
 
-	class CCC_LuaNativeHelpers : public CCC_Integer
+	// a lua_cpp helper switch: the console variable and lua_cpp.<flag> in the running state
+	class CCC_LuaHelperFlag : public CCC_Integer
 	{
+		const char* m_flag;
 	public:
-		CCC_LuaNativeHelpers(LPCSTR N) : CCC_Integer(N, &g_native_helpers, 0, 1) {}
+		CCC_LuaHelperFlag(LPCSTR N, int* v, const char* flag) : CCC_Integer(N, v, 0, 1), m_flag(flag) {}
 		virtual void Execute(LPCSTR args)
 		{
 			CCC_Integer::Execute(args);
-			for (const char* f : helper_flags)
-				set_lua_flag(f, !!g_native_helpers, "lua_cpp");
+			set_lua_flag(m_flag, !!*value, "lua_cpp");
 		}
 	};
 
@@ -326,6 +386,7 @@ namespace script_callbacks_native
 		lua_pop(L, 1);
 
 		script_lua_cpp::lookup() = lookup_object;
+		script_lua_cpp::ray_hooks() = {ray_query, ray_read_vec, ray_push_vec, ray_set_result_fields};
 		script_lua_cpp::open(L); // lua_cpp on the stack
 		set_helper_flags(L, lua_gettop(L));
 		lua_pop(L, 1);
@@ -336,7 +397,12 @@ namespace script_callbacks_native
 		read_settings();
 		CMD1(CCC_LuaNativeCallbacks, "lua_native_callbacks");
 		CMD4(CCC_Integer, "lua_skip_unused_callbacks", &g_skip_unused, 0, 1);
-		CMD1(CCC_LuaNativeHelpers, "lua_native_helpers");
+		{
+			static CCC_LuaHelperFlag helpers("lua_native_helpers", &g_native_helpers, "alive_within_on");
+			static CCC_LuaHelperFlag ray("lua_native_geometry_ray", &g_native_ray, "geometry_ray_on");
+			Console->AddCommand(&helpers);
+			Console->AddCommand(&ray);
+		}
 		CMD1(CCC_LuaProf, "lua_prof");
 	}
 

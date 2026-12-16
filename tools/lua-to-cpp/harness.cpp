@@ -32,6 +32,49 @@ static bool stub_lookup(double id, script_lua_cpp::object_info& out)
 	return found;
 }
 
+// stub ray hooks for lua_cpp.geometry_ray_get: the ray is a test table with :harness_query(px,py,pz,dx,dy,dz)
+// -> success, raw distance and fields _object/_element/_result; vectors are tables {x,y,z} made by harness_vector
+static bool stub_ray_query(lua_State* L, int ray, const float p[3], const float d[3], float& raw)
+{
+	lua_getfield(L, ray, "harness_query");
+	lua_pushvalue(L, ray);
+	for (int i = 0; i < 3; ++i)
+		lua_pushnumber(L, p[i]);
+	for (int i = 0; i < 3; ++i)
+		lua_pushnumber(L, d[i]);
+	lua_call(L, 7, 2);
+	const bool ok = lua_toboolean(L, -2) != 0;
+	raw = (float)lua_tonumber(L, -1);
+	lua_pop(L, 2);
+	return ok;
+}
+static void stub_read_vec(lua_State* L, int idx, float out[3])
+{
+	const char* k[3] = {"x", "y", "z"};
+	for (int i = 0; i < 3; ++i)
+	{
+		lua_getfield(L, idx, k[i]);
+		out[i] = (float)lua_tonumber(L, -1);
+		lua_pop(L, 1);
+	}
+}
+static void stub_push_vec(lua_State* L, const float v[3])
+{
+	lua_getglobal(L, "harness_vector");
+	for (int i = 0; i < 3; ++i)
+		lua_pushnumber(L, v[i]);
+	lua_call(L, 3, 1);
+}
+static void stub_set_result_fields(lua_State* L, int ray, int t)
+{
+	const char* f[3][2] = {{"_object", "object"}, {"_element", "element"}, {"_result", "result"}};
+	for (auto& x : f)
+	{
+		lua_getfield(L, ray, x[0]);
+		lua_setfield(L, t, x[1]);
+	}
+}
+
 static unsigned long long now_ticks()
 {
 	return (unsigned long long)std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -99,6 +142,7 @@ int main(int argc, char** argv)
 	lua_pop(L, 1);
 	g_L = L;
 	script_lua_cpp::lookup() = stub_lookup;
+	script_lua_cpp::ray_hooks() = {stub_ray_query, stub_read_vec, stub_push_vec, stub_set_result_fields};
 	script_lua_cpp::open(L);
 	lua_pop(L, 1);
 
