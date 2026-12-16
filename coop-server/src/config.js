@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isSea } from 'node:sea';
 import { RULE_LIMITS } from './settings.js';
 import { DEFAULT_NEWS_TYPES } from './news.js';
+import { NET_DEFAULTS } from './replication.js';
 
 // server.cfg: how the server runs (ports, password, where the world is kept, the host, the Telegram bot).
 // The world's own settings are not here: they are in data/settings.json, changed on the admin page or by the bot.
@@ -22,6 +23,7 @@ const DEFAULTS = {
     language: 'rus', idle_timeout: 300 },
   host: { game_dir: '', exe: 'bin\\AnomalyDX11.exe', args: '', autosave_minutes: 5, pause_when_empty: true },
   telegram: { token: '', admins: [] },
+  net: { ...NET_DEFAULTS },
 };
 
 // [min, max] of the numbers
@@ -33,6 +35,9 @@ const LIMITS = {
   crash_max_mb: [0, 1024], // 0: no crash reports from the launchers
   news_keep: [0, 1000], // 0: no news journal
   idle_timeout: [0, 24 * 3600], // 0: silent connections are never dropped
+  peer_other_level_ms: [0, 60000],
+  host_npc_ms: [0, 60000],
+  congest_kb: [1, 64 * 1024],
 };
 
 const ENV = { COOP_PORT: ['server', 'port'], COOP_HTTP_PORT: ['server', 'admin_port'], COOP_ADMIN_PASSWORD: ['server', 'admin_password'],
@@ -68,6 +73,11 @@ exe = bin\\AnomalyDX11.exe  # exe игры, путь от game_dir; своя п�
 args =                 # ещё параметры игры хоста, например своя appdata: -fsltx ..\\fsgame_host.ltx
 autosave_minutes = 5   # автосохранение мира хостом, минут; 0 — выключено
 pause_when_empty = 1   # больше не действует: живёт ли мир без игроков, решает правило «Оффлайн-симуляция» в админке
+
+[net]
+peer_other_level_ms = 1000  # мс: где игрок, слышат игроки других уровней (и в меню) не чаще этого
+host_npc_ms = 1000          # мс: как часто хост получает NPC уровней (ему нужно только следить за отрядами)
+congest_kb = 64             # КБ: у игры столько ждёт отправки — канал забит, состояния ждут, старые выбрасываются
 
 [telegram]
 token =                # токен бота от @BotFather; пусто — без бота

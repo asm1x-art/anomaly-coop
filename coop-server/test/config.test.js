@@ -112,3 +112,13 @@ test('config: the world\'s language, rus by default; eng taken, anything else a 
   assert.equal(bad.server.language, 'rus');
   assert.match(bad.warnings[0], /language/);
 });
+
+test('config: [net], how states go out (replication.js), with its limits', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'server.cfg'), '[net]\npeer_other_level_ms = 500\ncongest_kb = 0\n');
+  const c = load(dir);
+  assert.equal(c.net.peer_other_level_ms, 500);
+  assert.equal(c.net.host_npc_ms, 1000);
+  assert.equal(c.net.congest_kb, 64);
+  assert.equal(c.warnings.length, 1);
+});

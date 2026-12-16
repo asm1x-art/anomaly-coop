@@ -10,8 +10,10 @@ import { WORLD, RULES, FACTION_NAMES, setSetting, setFaction, saveLabel, yesNo, 
 import { createClock } from './clock.js';
 import { createBuildCheck } from './builds.js';
 import { createNews, NEWS_FACT, DEFAULT_NEWS_TYPES } from './news.js';
+import { NET_DEFAULTS, createNetStats, countIn, createOutbox, createThrottle } from './replication.js';
 
 const PUBLIC_NEWS = 30; // the newest news in the public status
+const NPC_BURST_MS = 50; // the parts of one NPC snapshot come in one frame of the authority's game
 
 // hostSecret: the world's host (the headless game host.js starts) says it in its HELLO; null: no host is let in
 // journalOverlapMs: how long before a save's upload began the journal keeps its changes (tests make it 0).
@@ -24,7 +26,10 @@ const PUBLIC_NEWS = 30; // the newest news in the public status
 // gone) would hold its place until the system gave up resending, a quarter of an hour
 export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', log = console.log, hostSecret = null,
   journalOverlapMs = 60000, autosaveMinutes = null, pauseWhenEmpty = false, adminPassword = null, builds = {},
-  news: newsConfig = {}, adminLockMs = 5 * 60000, allowTests = false, language = 'rus', idleTimeoutMs = 0 } = {}) {
+  news: newsConfig = {}, adminLockMs = 5 * 60000, allowTests = false, language = 'rus', idleTimeoutMs = 0, net: netConfig = {} } = {}) {
+  // how states go out (replication.js, server.cfg [net])
+  const netCfg = { ...NET_DEFAULTS, ...netConfig };
+  const netStats = createNetStats();
   const storage = openStorage(dataDir, log);
   // the world's important news, for the launchers (news.js)
   const news = createNews({ load: () => storage.loadNews(), save: (list) => storage.saveNews(list),
@@ -57,8 +62,30 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
     return best;
   };
 
+  // an event from fromId (null: the server's own) to all the others; states held from fromId before it go
   const broadcast = (fromId, type, payload) => {
-    for (const [id, c] of clients) if (id !== fromId) c.send(type, payload);
+    for (const [id, c] of clients) if (id !== fromId) c.send(type, payload, fromId);
+  };
+  // where a player is, to the others: those on its level (and the host) every time, the rest once a
+  // peer_other_level_ms, and at once when the player is on another level than they last heard
+  const relayPeerState = (id, client) => {
+    const payload = peerState(id, client);
+    const now = Date.now();
+    for (const [cid, c] of clients) {
+      if (cid === id) continue;
+      const near = c.host || (!!client.level && c.level === client.level);
+      const last = c.peerSent.get(id);
+      if (!near && last && last.level === client.level && now - last.at < netCfg.peer_other_level_ms) {
+        netStats.skipped++;
+        continue;
+      }
+      c.peerSent.set(id, { level: client.level, at: now });
+      c.out.state(`peer:${id}`, id, M.PEER_STATE, payload);
+    }
+  };
+  // a player's states nobody is to get any more (it left the world): those held for the others go
+  const forgetStates = (id) => {
+    for (const c of clients.values()) c.out.forget(id);
   };
   // the facts about one player (coop_relations.script): "grudge:<squad>:<player>", "penalty:<player>:<faction>"
   const forgetPlayerFacts = (name) => {
@@ -120,9 +147,10 @@ tests=1` : ''));
   const levels = new Map();
   const levelsPayload = () => Buffer.concat([Buffer.from([levels.size]),
     ...[...levels].map(([level, ids]) => Buffer.concat([stringZ(level), u32(ids[0])]))]);
-  const announceLevels = () => {
+  // from: the player who moved (its states held for the others are older than this and go)
+  const announceLevels = (from = null) => {
     const payload = levelsPayload();
-    for (const c of clients.values()) c.send(M.LEVELS, payload);
+    for (const c of clients.values()) c.send(M.LEVELS, payload, from);
   };
   // the player is on that level now (null: on none); true when a level's authority changed
   const moveToLevel = (id, client, level) => {
@@ -741,11 +769,9 @@ tests=1` : ''));
     socket.setNoDelay(true);
     const id = nextId++;
     const addr = `${socket.remoteAddress}:${socket.remotePort}`;
-    const send = (type, payload) => {
-      const frame = encode(type, payload);
-      traffic.out += frame.length;
-      socket.write(frame);
-    };
+    const out = createOutbox(socket, { congestBytes: netCfg.congest_kb * 1024, stats: netStats,
+      onBytes: (bytes) => (traffic.out += bytes) });
+    const send = (type, payload, from = null) => out.send(type, payload, from);
     let client = null; // set after HELLO
     let upload = null; // { files: Buffer[] } while this client sends the world
     // drop: off the server now, the others told at once (a dead connection's 'close' may be long in coming)
@@ -756,6 +782,7 @@ tests=1` : ''));
     links.add(link);
 
     const handle = (type, payload) => {
+      countIn(netStats, type, payload.length + 6);
       if (!client && type !== M.HELLO) {
         log(`[${id}] message ${type} before HELLO, dropping`);
         socket.destroy();
@@ -798,7 +825,8 @@ tests=1` : ''));
             log(`[${id}] '${name}' turned away: ${players().length} of ${max} online`);
             return refuse(REFUSED.FULL, max);
           }
-          client = { send, name, state: null, host: isHost, socket, since: Date.now(), drop: link.drop };
+          client = { send, out, name, state: null, host: isHost, socket, since: Date.now(), drop: link.drop,
+            peerSent: new Map(), throttle: createThrottle() };
           clients.set(id, client);
           names.set(id, name);
           storage.saveClientNames(names);
@@ -854,9 +882,9 @@ tests=1` : ''));
           // before the state: a game that sees a player on its level knows by then who runs it
           if (moveToLevel(id, client, readStringZ(payload, 0))) {
             log(`[${id}] '${client.name}' is on ${client.level}, run by '${clients.get(levels.get(client.level)[0]).name}'`);
-            announceLevels();
+            announceLevels(id);
           }
-          broadcast(id, M.PEER_STATE, peerState(id, client));
+          relayPeerState(id, client);
           if (!client.inWorld) {
             client.inWorld = true;
             announceRoles();
@@ -868,9 +896,10 @@ tests=1` : ''));
           leaving(client);
           client.inWorld = false;
           client.state = null;
+          forgetStates(id);
           log(`[${id}] '${client.name}' went back to the menu`);
           announceRoles();
-          if (moveToLevel(id, client, null)) announceLevels();
+          if (moveToLevel(id, client, null)) announceLevels(id);
           updateEmptyPause();
           break;
         }
@@ -1196,9 +1225,17 @@ tests=1` : ''));
           break;
         case M.NPC_STATES: {
           // a level's NPCs: for the players on it, and the host (it follows which squads are online where)
+          // the host only keeps track of the squads: once a host_npc_ms (all parts of one snapshot)
           const level = readStringZ(payload, 0);
           const relayed = Buffer.concat([u32(id), payload]);
-          for (const [cid, c] of clients) if (cid !== id && (c.host || c.level === level)) c.send(type, relayed);
+          for (const [cid, c] of clients) {
+            if (cid === id || !(c.host || c.level === level)) continue;
+            if (c.host && !c.throttle(`npc:${id}:${level}`, netCfg.host_npc_ms, NPC_BURST_MS)) {
+              netStats.skipped++;
+              continue;
+            }
+            c.out.state(`npc:${id}:${level}`, id, type, relayed, NPC_BURST_MS);
+          }
           break;
         }
         case M.ACTOR_ACTION:
@@ -1243,7 +1280,7 @@ tests=1` : ''));
       events.emit('left', { name: client.name });
       broadcast(id, M.PEER_LEFT, u32(id));
       announceRoles();
-      if (moveToLevel(id, client, null)) announceLevels();
+      if (moveToLevel(id, client, null)) announceLevels(id);
       if (creatorId === id) {
         creatorId = null;
         log(`[${id}] '${client.name}' left before the world was made: anyone may create it`);
@@ -1372,6 +1409,8 @@ tests=1` : ''));
       hostProcess = process;
     },
     restartHost: () => hostProcess?.restart() ?? false,
+    // what went out by message type, states held back and dropped for newer ones (replication.js)
+    netStats: () => structuredClone(netStats),
   };
 
   server.on('close', () => {

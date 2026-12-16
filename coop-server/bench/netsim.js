@@ -1,0 +1,149 @@
+// Simulated games for the replication bench and tests (Notion task 5): they speak the engine's wire format, the
+// states in the engine's own byte layouts (coop_net.cpp send_actor_state + coop_puppet.cpp write_look,
+// coop_npc.cpp write_state), and count what reaches them by message type.
+import net from 'node:net';
+import { M, PROTOCOL_VERSION, encode, createDecoder, encodeText } from '../src/protocol.js';
+
+const z = (s) => Buffer.concat([encodeText(s), Buffer.from([0])]);
+const f32 = (...values) => {
+  const b = Buffer.alloc(values.length * 4);
+  values.forEach((v, i) => b.writeFloatLE(v, i * 4));
+  return b;
+};
+const u8 = (v) => Buffer.from([v]);
+const u16 = (v) => {
+  const b = Buffer.alloc(2);
+  b.writeUInt16LE(v, 0);
+  return b;
+};
+const u32 = (v) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(v >>> 0, 0);
+  return b;
+};
+
+// A game connected to the server. bandwidth (bytes/s, 0: unlimited): it reads no faster, as a slow link would let it.
+// latencyMs: what it reads is handled that much later.
+export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 0 } = {}) {
+  const socket = net.connect(port, '127.0.0.1');
+  socket.setNoDelay(true);
+  const game = {
+    name, socket, id: null,
+    got: {},             // type -> { messages, bytes }
+    handlers: new Map(), // type -> [fn(payload)]
+    send: (type, payload = Buffer.alloc(0)) => socket.write(encode(type, payload)),
+    on(type, fn) {
+      if (!this.handlers.has(type)) this.handlers.set(type, []);
+      this.handlers.get(type).push(fn);
+    },
+    bytes: () => Object.values(game.got).reduce((a, t) => a + t.bytes, 0),
+    reset() {
+      game.got = {};
+    },
+    close: () => socket.destroy(),
+  };
+  const handle = (type, payload) => {
+    const t = (game.got[type] ??= { messages: 0, bytes: 0 });
+    t.messages++;
+    t.bytes += payload.length + 6;
+    for (const fn of game.handlers.get(type) ?? []) fn(payload);
+  };
+  const decode = createDecoder((type, payload) => {
+    const copy = Buffer.from(payload);
+    if (latencyMs) setTimeout(() => handle(type, copy), latencyMs);
+    else handle(type, copy);
+  });
+  // a bandwidth cap: read a window's worth, then stop reading until the next window
+  let windowStart = Date.now();
+  let windowBytes = 0;
+  socket.on('data', (chunk) => {
+    decode(chunk);
+    if (!bandwidth) return;
+    const now = Date.now();
+    if (now - windowStart >= 100) {
+      windowStart = now;
+      windowBytes = 0;
+    }
+    windowBytes += chunk.length;
+    if (windowBytes >= bandwidth / 10) {
+      socket.pause();
+      setTimeout(() => socket.resume(), Math.max(1, 100 - (Date.now() - windowStart)));
+    }
+  });
+  socket.on('error', () => {});
+  return new Promise((resolve, reject) => {
+    socket.once('error', reject);
+    socket.on('connect', () => {
+      game.on(M.WELCOME, (p) => {
+        game.id = p.readUInt32LE(0);
+        resolve(game);
+      });
+      game.send(M.HELLO, Buffer.concat([u16(PROTOCOL_VERSION), z(name), z('dev'),
+        ...(secret ? [u8(1), z(secret)] : [])]));
+    });
+  });
+}
+
+// a game has handled everything the server sent before this
+export function roundTrip(game) {
+  return new Promise((resolve) => {
+    const fn = () => {
+      game.handlers.set(M.PONG, (game.handlers.get(M.PONG) ?? []).filter((f) => f !== fn));
+      resolve();
+    };
+    game.on(M.PONG, fn);
+    game.send(M.PING, Buffer.alloc(8));
+  });
+}
+
+// ACTOR_STATE as the engine writes it: level, where, where it looks, then SLook
+export function actorState(level, [x, y, z3], yaw, { pitch = 0, legs = 3, torso = 7, head = 1, seq = 0 } = {}) {
+  return Buffer.concat([z(level), f32(x, y, z3, yaw), f32(pitch, yaw, 0.1, pitch, 0), u16(legs), u16(torso), u16(head),
+    u8(seq), z('actors\\stalker_neutral\\stalker_neutral_1'), z('wpn_ak74'), u8(0), u8(0), z('actor_stalker'), u8(140)]);
+}
+
+// A level's NPCs as the authority's game has them, moving on with step(dt): some walk, some aim, motions play on
+export function npcWorld({ stalkers = 30, monsters = 10, size = 400, seed = 1, walking = 0.4, aiming = 0.15 } = {}) {
+  let s = seed;
+  const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const npcs = [];
+  for (let i = 0; i < stalkers + monsters; i++) {
+    const stalker = i < stalkers;
+    npcs.push({
+      id: 1000 + i, stalker,
+      pos: [rnd() * size - size / 2, 10 + rnd() * 5, rnd() * size - size / 2],
+      heading: rnd() * 6.28, walks: rnd() < walking, aims: stalker && rnd() < aiming,
+      health: 1, parts: stalker ? 3 : 1,
+      motions: stalker ? [0x10001, 0x10020, 0x10030] : [0x20005],
+      times: stalker ? [0, 0, 0] : [0], lengths: stalker ? [1.2, 2.0, 3.0] : [1.5],
+      aim: Array.from({ length: 12 }, () => rnd()), item: stalker ? 5000 + i : 0xffffffff,
+    });
+  }
+  return {
+    npcs,
+    step(dt) {
+      for (const n of npcs) {
+        if (n.walks) {
+          n.pos[0] += Math.sin(n.heading) * 1.5 * dt;
+          n.pos[2] += Math.cos(n.heading) * 1.5 * dt;
+          if (rnd() < 0.02) n.heading += rnd() - 0.5;
+        }
+        if (n.aims) n.aim = n.aim.map((q) => q + (rnd() - 0.5) * 0.01);
+        n.times = n.times.map((t, i) => (t + dt) % n.lengths[i]);
+        if (rnd() < 0.005) n.motions[0] ^= 1;
+      }
+    },
+  };
+}
+
+// one NPC as coop_npc.cpp write_state writes it, without its id
+export function npcBlob(n) {
+  return Buffer.concat([f32(...n.pos, n.heading, n.heading, 0, n.heading, 0, n.health), u8(n.stalker ? 1 : 0),
+    ...(n.stalker ? [u8(1), f32(...n.aim)] : []), u8(n.parts),
+    ...n.motions.map((m, i) => Buffer.concat([u32(m), f32(n.times[i])])), u32(n.item)]);
+}
+
+// protocol 28: NPC_STATES as the authority sends it, every NPC in full (no helicopters: their count 0)
+export function npcStatesLegacy(level, npcs) {
+  return Buffer.concat([z(level), u16(npcs.length), ...npcs.map((n) => Buffer.concat([u32(n.id), npcBlob(n)])), u8(0)]);
+}
