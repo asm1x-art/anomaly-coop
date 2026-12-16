@@ -78,6 +78,35 @@ IC void CPathManagerTemplate::build_path(const _vertex_id_type start_vertex_id, 
 	m_failed_dest_vertex_id = dest_vertex_id;
 }
 
+// build_path's search skipped: it failed for this start and dest last time
+TEMPLATE_SPECIALIZATION
+IC bool CPathManagerTemplate::build_path_failed_before(const _vertex_id_type start_vertex_id,
+                                                       const _vertex_id_type dest_vertex_id) const
+{
+	return ((m_failed_start_vertex_id == start_vertex_id) && (m_failed_dest_vertex_id == dest_vertex_id));
+}
+
+// what build_path does after its search, for a search made elsewhere (searched == false: the cached failure).
+// A successful search's path is swapped in; a failed one leaves m_path as it was, as the A* does.
+TEMPLATE_SPECIALIZATION
+IC void CPathManagerTemplate::build_path_result(const _vertex_id_type start_vertex_id,
+                                                const _vertex_id_type dest_vertex_id, bool searched, bool failed,
+                                                PATH& path)
+{
+	if (searched && !failed)
+		m_path.swap(path);
+	m_failed = failed;
+	m_current_index = _index_type(-1);
+	m_intermediate_index = _index_type(-1);
+	m_actuality = !failed;
+
+	if (searched && failed)
+	{
+		m_failed_start_vertex_id = start_vertex_id;
+		m_failed_dest_vertex_id = dest_vertex_id;
+	}
+}
+
 TEMPLATE_SPECIALIZATION
 IC void CPathManagerTemplate::select_intermediate_vertex()
 {

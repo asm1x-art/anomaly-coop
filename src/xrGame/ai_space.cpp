@@ -11,6 +11,7 @@
 #include "game_level_cross_table.h"
 #include "level_graph.h"
 #include "graph_engine.h"
+#include "ai_path_jobs.h"
 #include "ef_storage.h"
 #include "ai_space.h"
 #include "cover_manager.h"
@@ -150,6 +151,8 @@ void CAI_Space::unload(bool reload)
 		return;
 
 	script_engine().unload();
+
+	ai_path_jobs::on_level_unload(); // pending path jobs and the per-thread A*s sized for this level graph
 
 	xr_delete(m_doors_manager);
 	xr_delete(m_graph_engine);

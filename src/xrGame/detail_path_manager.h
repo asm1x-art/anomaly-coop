@@ -87,6 +87,9 @@ public:
 
 private:
 	CRestrictedObject* m_restricted_object;
+	// path jobs (ai_path_jobs.h): build_smooth_path runs on a pool thread whose access overlay already holds the
+	// borders add_border would set, so it must not call add_border/remove_border (restriction state, not thread-safe)
+	bool m_border_in_overlay;
 
 public:
 	typedef
@@ -255,6 +258,8 @@ public:
 	IC bool state_patrol_path() const;
 	IC void extrapolate_length(float extrapolate_length);
 	IC float extrapolate_length() const;
+	void border_in_overlay(bool value) { m_border_in_overlay = value; }
+	CRestrictedObject* restricted_object() const { return (m_restricted_object); }
 
 public:
 	void on_travel_point_change(const u32& previous_travel_point_index);

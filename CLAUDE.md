@@ -51,6 +51,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - NPC states (protocol 29) are deltas against the blocks the server sent (coop_npc.cpp `g_blocks`, coop-server/src/replication.js): a game keeps them across level loads and drops them only with the connection, else a reload on the same level hides the NPCs until the next full block (`npc_keyframe_ms`).
 - The server passes states (PEER_STATE, NPCs) latest-wins on a backed-up link; anything else from the same sender drops the held ones, so a held state never comes after an event. New per-tick state messages must go through `out.state()` / be skipped when `out.backedUp()`, never plain `send`. Backed up is judged by the game's `M_ACK` (bytes handled): the OS send buffer can hold seconds of a slow link, so `socket.writableLength` alone never sees it.
 - The server passes ACTOR_ACTION / COOP_HIT only to the sender's level (protocol 30); a new kind that changes the world for everyone (A-Life, grudges) must go into `WORLD_ACTIONS` / `WORLD_HITS` in coop-server/src/replication.js (by enum number), else other levels and the host never see it. A peer's model/item/faction come only when changed: SPeer::look keeps the last ones, `has_look` waits for the model.
+- NPC path searches already run on the device's second thread (seqParallel, `mt_level_path`/`mt_detail_path`, off with `monster_stuck_fix 1`); `ai_mt_paths` moves them onto the TBB pool. Pool code never writes `CLevelGraph`'s access mask (one shared `xr_vector<bool>`) nor uses `ai().graph_engine()`, restrictions (`add_border`, `accessible`: lazy init), Lua, `::Random` or `Device.Statistic`: borders go through `CLevelGraph::access_overlay_scope`. Rules: `ai_path_jobs.h`.
+- `stalker_movement_manager_obstacles::build_level_path()` no longer overrides `CMovementManager::build_level_path(bool)` (upstream 3497cea7 added the parameter): stalkers' obstacle-aware level path build is dead code; the path jobs replicate the base one.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -74,6 +76,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
 - Engine self-test: `tools/coop_selftest.script`, copied into the game and run with `-coop_selftest`.
+- Path jobs harness: `tools/mt_paths_harness/run.sh` (clang-cl, Wine) runs the engine's A* and access overlay on a synthetic grid, old way vs pool. Engine A* pitfalls: the generic path manager's `get_value` reads `best_node_index`, a pointer to a temporary (`best.index()` returns by value), so a graph's `value()` must not need the vertex; the vertex pool is 64K (65500 visited at most).
 - Automated runs: always start players with `-coop_pick_save exit|personal|newest` (`ui_coop_saves.script`), otherwise a character with an exit save and one of its own waits on the "which save" window for a click.
 - Two instances on one PC need two exe folders (`bin`, `bin2` + `fsgame2.ltx` with its own appdata): the single-instance mutex is per exe folder.
 - Test user.ltx: `g_always_active on`, `keypress_on_start off`, otherwise the games wait for a key and actor updates never run.

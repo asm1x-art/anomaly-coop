@@ -81,6 +81,8 @@ CLevelGraph::CLevelGraph()
 #endif
 }
 
+thread_local CLevelGraph::CAccessOverlay* CLevelGraph::t_access_overlay = nullptr;
+
 CLevelGraph::~CLevelGraph()
 {
 	if (m_nodes_allocated)

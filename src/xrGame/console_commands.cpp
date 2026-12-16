@@ -56,6 +56,7 @@
 #include "inventory_upgrade_manager.h"
 
 #include "ai_debug_variables.h"
+#include "ai_path_jobs.h"
 #include "../xrphysics/console_vars.h"
 #include <sstream>
 #include "..\xrCore\LocatorAPI.h"
@@ -3332,6 +3333,14 @@ void CCC_RegisterCommands()
 
 	// Monster Stuck Fix
 	CMD4(CCC_Integer, "monster_stuck_fix", &monsterStuckFix, 0, 1);
+
+	// NPC path searches as jobs on the thread pool (ai_path_jobs.h); only with mt_level_path/mt_detail_path on and
+	// monster_stuck_fix 0, as the old second-thread path builds
+	CMD4(CCC_Integer, "ai_mt_paths", &ai_path_jobs::mode, 0, 2); // 1 pool; 2 the same jobs on one thread (test)
+	CMD4(CCC_Integer, "ai_mt_paths_min", &ai_path_jobs::min_batch, 2, 256); // fewer level searches per frame: one thread
+	CMD4(CCC_Integer, "ai_mt_paths_threads", &ai_path_jobs::threads, 0, 64); // pool threads for them, 0 = all
+	CMD4(CCC_Integer, "ai_mt_paths_detail", &ai_path_jobs::detail, 0, 1); // detail paths on the pool too
+	CMD4(CCC_Integer, "ai_mt_paths_verify", &ai_path_jobs::verify, 0, 1); // search each again the old way, log differences
 
 	// Timestamps in log
 	CMD4(CCC_Integer, "log_timestamps", &logTimestamps, 0, 1);

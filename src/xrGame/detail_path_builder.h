@@ -10,6 +10,7 @@
 
 #include "movement_manager.h"
 #include "detail_path_manager.h"
+#include "ai_path_jobs.h"
 
 class CDetailPathBuilder
 {
@@ -39,6 +40,11 @@ public:
 	void register_to_process()
 	{
 		m_object->m_wait_for_distributed_computation = true;
+		if (ai_path_jobs::enabled()) // ai_mt_paths: built in this frame's batch, at its place (ai_path_jobs.h)
+		{
+			ai_path_jobs::add(this);
+			return;
+		}
 		Device.seqParallel.push_back(fastdelegate::FastDelegate0<>(this, &CDetailPathBuilder::process));
 	}
 
@@ -48,7 +54,12 @@ public:
 			m_object->m_wait_for_distributed_computation = false;
 
 		m_object->detail().build_path(*m_level_path, m_path_vertex_index);
+		on_detail_path();
+	}
 
+	// process_impl after the build
+	void on_detail_path()
+	{
 		m_object->on_build_path();
 
 		if (m_object->detail().failed())
@@ -56,6 +67,12 @@ public:
 		else
 			m_object->m_path_state = CMovementManager::ePathStatePathVerification;
 	}
+
+	// path jobs (ai_path_jobs.cpp): process_impl(true) split around its build
+	void job_prepare(ai_path_jobs::detail_job& job);
+	static void job_build(ai_path_jobs::detail_job& job);
+	void job_commit(ai_path_jobs::detail_job& job);
+	bool job_verify(const ai_path_jobs::detail_job& job); // built again the old way: the same path?
 
 	void __stdcall process()
 	{
@@ -66,6 +83,8 @@ public:
 	{
 		if (m_object->m_wait_for_distributed_computation)
 			m_object->m_wait_for_distributed_computation = false;
+
+		ai_path_jobs::remove(this);
 
 		Device.remove_from_seq_parallel(
 			fastdelegate::FastDelegate0<>(

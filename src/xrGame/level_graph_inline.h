@@ -365,7 +365,10 @@ IC u32 CLevelGraph::value(const u32 vertex_id, const_iterator& i) const
 
 IC bool CLevelGraph::is_accessible(const u32 vertex_id) const
 {
-	return (valid_vertex_id(vertex_id) && m_access_mask[vertex_id]);
+	if (!valid_vertex_id(vertex_id) || !m_access_mask[vertex_id])
+		return (false);
+	const CAccessOverlay* overlay = t_access_overlay; // path jobs only, see level_graph.h
+	return (!overlay || !overlay->blocked[vertex_id]);
 }
 
 IC void CLevelGraph::set_invalid_vertex(u32& vertex_id, CVertex** vertex) const
@@ -639,24 +642,30 @@ IC void CLevelGraph::clear_mask_no_check(const xr_vector<u32>& mask)
 
 IC void CLevelGraph::set_mask(u32 vertex_id)
 {
-	VERIFY(m_access_mask[vertex_id]);
+	VERIFY(t_access_overlay ? !t_access_overlay->blocked[vertex_id] : m_access_mask[vertex_id]);
 	set_mask_no_check(vertex_id);
 }
 
 IC void CLevelGraph::set_mask_no_check(u32 vertex_id)
 {
-	m_access_mask[vertex_id] = false;
+	if (CAccessOverlay* overlay = t_access_overlay)
+		overlay->set(vertex_id);
+	else
+		m_access_mask[vertex_id] = false;
 }
 
 IC void CLevelGraph::clear_mask(u32 vertex_id)
 {
-	VERIFY(!m_access_mask[vertex_id]);
+	VERIFY(t_access_overlay ? !!t_access_overlay->blocked[vertex_id] : !m_access_mask[vertex_id]);
 	clear_mask_no_check(vertex_id);
 }
 
 IC void CLevelGraph::clear_mask_no_check(u32 vertex_id)
 {
-	m_access_mask[vertex_id] = true;
+	if (CAccessOverlay* overlay = t_access_overlay)
+		overlay->clear(vertex_id);
+	else
+		m_access_mask[vertex_id] = true;
 }
 
 template <typename P>
