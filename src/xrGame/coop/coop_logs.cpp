@@ -198,6 +198,14 @@ namespace coop
 			g_scanned = true;
 			scan();
 		}
+		// at most upload_kb_s ([coop_crash_reports]): a dump going out at full speed fills a slow uplink, our M_ACKs
+		// wait behind it and the server takes the link as backed up (replication.js inflight_kb): states held, NPCs hidden
+		static const u32 upload_kb_s = READ_IF_EXISTS(pSettings, r_u32, "coop_crash_reports", "upload_kb_s", 128);
+		static u32 last_ms = 0;
+		static float budget = 0.f; // bytes we may send now
+		const u32 now = Device.dwTimeContinual;
+		budget = _min(budget + float(now - last_ms) * upload_kb_s * 1.024f, float(CHUNK * CHUNKS_PER_FRAME));
+		last_ms = now;
 		for (u32 i = 0; i < CHUNKS_PER_FRAME && !g_queue.empty(); ++i)
 		{
 			SUpload& upload = g_queue.front();
@@ -222,13 +230,16 @@ namespace coop
 				upload.packed = true;
 			}
 			const u32 total = u32(upload.data.size());
+			const u32 size = _min(CHUNK, total - upload.offset);
+			if (upload_kb_s && budget < float(size))
+				return;
+			budget -= float(size);
 			NET_Packet P;
 			P.w_begin(M_LOG);
 			P.w_stringZ(upload.name.c_str());
 			P.w_u32(upload.raw);
 			P.w_u32(total);
 			P.w_u32(upload.offset);
-			const u32 size = _min(CHUNK, total - upload.offset);
 			P.w(upload.data.data() + upload.offset, size);
 			send(P);
 			upload.offset += size;
