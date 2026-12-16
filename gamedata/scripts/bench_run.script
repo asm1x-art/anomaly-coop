@@ -546,6 +546,17 @@ actions.mem = {
 	end,
 }
 
+-- the first filled slot of shot_slots taken in hand; false when they are all empty
+local function shot_arm()
+	for n in string.gmatch(ini_sys:r_string_ex(S, "shot_slots") or "3,2", "%d+") do
+		if db.actor:item_in_slot(tonumber(n)) then
+			db.actor:activate_slot(tonumber(n))
+			return true
+		end
+	end
+	return false
+end
+
 -- shot, route section, label[, set]: a screenshot from the route's start looking its way (bench_shot names it in the
 -- results; the runner renames the file)
 actions.shot = {
@@ -563,12 +574,10 @@ actions.shot = {
 		if not ini_sys:r_float_ex(sec, "seconds") and pts[2] then
 			yaw = heading(pts[1], pts[2]) or yaw
 		end
-		-- a weapon in hand, or the hands shot shows nothing: the first filled slot of shot_slots
-		for n in string.gmatch(ini_sys:r_string_ex(S, "shot_slots") or "3,2", "%d+") do
-			if db.actor:item_in_slot(tonumber(n)) then
-				db.actor:activate_slot(tonumber(n))
-				break
-			end
+		-- a weapon in hand, or the hands shot shows nothing: the first filled slot of shot_slots; with none filled
+		-- (bench_esc has only a PDA) shot_weapon is given first and taken in hand once it arrives (update)
+		if not shot_arm() then
+			alife_create_item(ini_sys:r_string_ex(S, "shot_weapon") or "wpn_ak74", db.actor)
 		end
 		put(pts[1])
 		look(yaw, math.rad(ini_sys:r_float_ex(sec, "pitch") or 0))
@@ -579,6 +588,9 @@ actions.shot = {
 		keep_alive()
 		put(st.pt)
 		look(st.yaw, st.pitch)
+		if not st.armed then
+			st.armed = shot_arm()
+		end
 		if time_global() - started_at < st.ms then
 			return false
 		end
