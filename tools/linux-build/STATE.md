@@ -28,7 +28,7 @@ Error summary helper on the server: ~/errs <logfile>.
 - `ninja -C _build/linux -j4` builds the default target from scratch: all 29 static libs (incl. xrGame, xrRender_R4,
   LuaJIT via host buildvm) and `bin/AnomalyDX11.exe` (lld-link exit 0, GUI subsystem, manifest + resources from
   llvm-rc embedded). Not run on Windows yet: whether the exe starts is still to be checked on the PC.
-- `all` (R1/R2/R3 libs) not tried; LTO (`--lto`) and PDB (`--pdb`) not tried.
+- `all` (R1/R2/R3 libs) builds since 2026-12-16 (branch engine-mt-render: `typename` in xrRender/ResourceManager_Resources.cpp `reclaim`, the DX9 path R1/R2 compile). LTO (`--lto`) and PDB (`--pdb`) not tried.
 
 ## Measurements (CPX32: 4 vCPU, 8 GB RAM; LLVM 22, /O2 as in the .vcxproj, no LTO, no PDB)
 - Clean build (`rm -rf obj lib bin gen`, `ninja -j4`): 7 min 34 s wall, 1599 s user + 198 s sys (2387 steps).

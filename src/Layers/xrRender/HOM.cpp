@@ -15,11 +15,19 @@
 
 float psOSSR = .001f;
 
+// r__mt_cull: visible() runs on the render pool's threads too. ::Random is one engine-wide generator (its seed is not
+// atomic), so a pool thread draws the re-test delay from its own; the main thread keeps ::Random as before.
+static thread_local bool hom_worker = false;
+static thread_local CRandom hom_worker_random{ s32(GetCurrentThreadId()) };
+
+CHOM::worker_scope::worker_scope() { hom_worker = true; }
+CHOM::worker_scope::~worker_scope() { hom_worker = false; }
+
 void __stdcall CHOM::MT_RENDER()
 {
 	MT.Enter();
 	bool b_main_menu_is_active = (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive());
-	if (MT_frame_rendered != Device.dwFrame && !b_main_menu_is_active)
+	if (MT_frame_rendered.load(std::memory_order_relaxed) != Device.dwFrame && !b_main_menu_is_active)
 	{
 		CFrustum ViewBase;
 		ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
@@ -38,6 +46,7 @@ CHOM::CHOM()
 	bEnabled = FALSE;
 	m_pModel = 0;
 	m_pTris = 0;
+	MT_frame_rendered = u32(-1);
 #ifdef DEBUG
 	Device.seqRender.Add(this,REG_PRIORITY_LOW-1000);
 #endif
@@ -267,7 +276,7 @@ void CHOM::Render(CFrustum& base)
 	Raster.clear();
 	Render_DB(base);
 	Raster.propagade();
-	MT_frame_rendered = Device.dwFrame;
+	MT_frame_rendered.store(Device.dwFrame, std::memory_order_release); // after the raster: MT_SYNC reads it without MT
 	Device.Statistic->RenderCALC_HOM.End();
 }
 
@@ -348,7 +357,7 @@ BOOL CHOM::visible(vis_data& vis)
 	if (result)
 	{
 		// visible	- delay next test
-		delay = ::Random.randI(5 * 2, 5 * 5);
+		delay = hom_worker ? hom_worker_random.randI(5 * 2, 5 * 5) : ::Random.randI(5 * 2, 5 * 5);
 	}
 	else
 	{

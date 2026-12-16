@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "ParticleEffect.h"
+#include "../../xrCore/profiler.h"
 #include <tbb/parallel_for.h>
 #include <tbb/blocked_range.h>
 
@@ -586,7 +587,22 @@ void CParticleEffect::Render(float)
 		if (m_Def && m_Def->m_Flags.is(CPEDef::dfSprite))
 		{
 			FVF::LIT* pv_start = (FVF::LIT*)RCache.Vertex.Lock(p_cnt * 4 * 4, geom->vb_stride, dwOffset);
-			ParticleRenderStream(pv_start, p_cnt, particles, this);
+			if (ps_r__mt_particles && p_cnt >= u32(ps_r__mt_particles_min))
+			{
+				// r__mt_particles: the sprites in pieces on the render pool. Each piece writes only its own four vertices
+				// per particle into the locked buffer and only reads the particles, the effect and the camera: nothing
+				// changes them until the draw below (particles update in the scheduler, before the frame's render).
+				PROF_EVENT("r__mt_particles");
+				tbb::parallel_for(tbb::blocked_range<u32>(0, p_cnt, 256), [&](const tbb::blocked_range<u32>& r)
+				{
+					ParticleRenderStream(pv_start + r.begin() * 4, r.end() - r.begin(), particles + r.begin(), this);
+				});
+			}
+			else
+			{
+				PROF_EVENT("particles fill");
+				ParticleRenderStream(pv_start, p_cnt, particles, this);
+			}
 
 			dwCount = p_cnt << 2;
 

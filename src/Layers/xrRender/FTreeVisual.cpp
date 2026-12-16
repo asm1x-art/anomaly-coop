@@ -9,6 +9,7 @@
 #include "../../build_config_defines.h"
 
 #include "ftreevisual.h"
+#include "../../xrCore/profiler.h"
 
 shared_str m_xform;
 shared_str m_xform_v;
@@ -294,6 +295,8 @@ void FTreeVisual_ST::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_ST::Render(float LOD)
 {
+	// prof_stats: calls per frame = tree draw calls (what instancing would merge), time = their CPU cost
+	PROF_EVENT("tree draw");
 	inherited::Render(LOD);
 	RCache.set_Geometry(rm_geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
@@ -335,6 +338,8 @@ void FTreeVisual_PM::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_PM::Render(float LOD)
 {
+	// prof_stats: calls per frame = tree draw calls (what instancing would merge), time = their CPU cost
+	PROF_EVENT("tree draw");
 	inherited::Render(LOD);
 	int lod_id = last_lod;
 	if (LOD >= 0.f)

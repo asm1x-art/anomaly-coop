@@ -215,6 +215,29 @@ private:
 	void add_leafs_Dynamic(dxRender_Visual* pVisual); // if detected node's full visibility
 	void add_leafs_Static(dxRender_Visual* pVisual); // if detected node's full visibility
 
+	// r__mt_cull: add_Static with the tests on the render pool, the inserts in order on this thread
+	// (r__dsgraph_build.cpp, threading rules there)
+	struct mt_cull_item
+	{
+		dxRender_Visual* visual;
+		u32 planes;
+		bool leafs; // add_leafs_Static (the parent was fully inside), else add_Static
+	};
+	struct mt_cull_action
+	{
+		enum : u32 { INSERT, LOD, SERIAL_STATIC, SERIAL_LEAFS } type;
+		dxRender_Visual* visual;
+		u32 planes;
+		float dist; // LOD: the mapLOD key
+		float ssa; // LOD
+	};
+	xr_vector<mt_cull_item> mt_cull_frontier, mt_cull_next;
+	xr_vector<xr_vector<mt_cull_action>> mt_cull_out; // one list per frontier item, kept between frames
+	void add_Static_mt(dxRender_Visual* root, u32 planes);
+	void mt_cull(const mt_cull_item& item, const CFrustum& view, xr_vector<mt_cull_action>& out,
+	             xr_vector<mt_cull_item>* expand);
+	void mt_cull_replay(const xr_vector<mt_cull_action>& actions);
+
 public:
 	IRender_Sector* rimp_detectSector(Fvector& P, Fvector& D);
 	void render_main(Fmatrix& mCombined, bool _fportals);
