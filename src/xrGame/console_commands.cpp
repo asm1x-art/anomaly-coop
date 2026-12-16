@@ -473,6 +473,22 @@ public:
 	virtual void Execute(LPCSTR args) { coop::send_logs_now(); }
 };
 
+// coop_crash_test fatal|av: a crash on purpose, to check that its dump reaches the co-op server (task 3)
+class CCC_CoopCrashTest : public IConsole_Command
+{
+public:
+	CCC_CoopCrashTest(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; }
+	virtual void Execute(LPCSTR args)
+	{
+		if (!xr_strcmp(args, "fatal"))
+			FATAL("coop_crash_test: a test crash, do not report it");
+		else if (!xr_strcmp(args, "av"))
+			*(volatile int*)size_t(0x10) = 0; // an access violation (not at 0: clang may turn that into a trap)
+		else
+			Msg("coop_crash_test fatal|av: the game crashes, its dump goes to the co-op server on the next connection");
+	}
+};
+
 class CCC_CoopStatus : public IConsole_Command
 {
 public:
@@ -3406,6 +3422,7 @@ void CCC_RegisterCommands()
 	CMD1(CCC_CoopGroupLeave, "coop_group_leave");
 	CMD1(CCC_CoopStatus, "coop_status");
 	CMD1(CCC_CoopSendLogs, "coop_send_logs");
+	CMD1(CCC_CoopCrashTest, "coop_crash_test");
 	CMD4(CCC_Integer, "coop_autosave_interval", &coop::autosave_interval, 0, 120);
 	CMD4(CCC_Integer, "coop_debug", &coop::debug_mode, 0, 1);
 	CMD2(CCC_Color, "coop_peer_color", &coop::peer_color);
