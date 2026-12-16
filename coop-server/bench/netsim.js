@@ -25,7 +25,7 @@ const u32 = (v) => {
 
 // A game connected to the server. bandwidth (bytes/s, 0: unlimited): it reads no faster, as a slow link would let it.
 // latencyMs: what it reads is handled that much later.
-export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 0 } = {}) {
+export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 0, ack = true } = {}) {
   const socket = net.connect(port, '127.0.0.1');
   socket.setNoDelay(true);
   const game = {
@@ -38,12 +38,15 @@ export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 
       this.handlers.get(type).push(fn);
     },
     bytes: () => Object.values(game.got).reduce((a, t) => a + t.bytes, 0),
+    handledBytes: () => handled,
     reset() {
       game.got = {};
     },
     close: () => socket.destroy(),
   };
+  let handled = 0; // bytes of messages handled, as the engine counts them for M.ACK
   const handle = (type, payload) => {
+    handled = (handled + payload.length + 6) >>> 0;
     const t = (game.got[type] ??= { messages: 0, bytes: 0 });
     t.messages++;
     t.bytes += payload.length + 6;
@@ -54,22 +57,12 @@ export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 
     if (latencyMs) setTimeout(() => handle(type, copy), latencyMs);
     else handle(type, copy);
   });
-  // a bandwidth cap: read a window's worth, then stop reading until the next window
-  let windowStart = Date.now();
-  let windowBytes = 0;
+  // a bandwidth cap: after each chunk read, nothing more until that chunk's time on such a link has passed
   socket.on('data', (chunk) => {
     decode(chunk);
     if (!bandwidth) return;
-    const now = Date.now();
-    if (now - windowStart >= 100) {
-      windowStart = now;
-      windowBytes = 0;
-    }
-    windowBytes += chunk.length;
-    if (windowBytes >= bandwidth / 10) {
-      socket.pause();
-      setTimeout(() => socket.resume(), Math.max(1, 100 - (Date.now() - windowStart)));
-    }
+    socket.pause();
+    setTimeout(() => socket.resume(), (chunk.length / bandwidth) * 1000);
   });
   socket.on('error', () => {});
   return new Promise((resolve, reject) => {
@@ -77,6 +70,11 @@ export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 
     socket.on('connect', () => {
       game.on(M.WELCOME, (p) => {
         game.id = p.readUInt32LE(0);
+        // as coop_net.cpp OnFrame: how much it has handled, every 100 ms (ack: false, a game from before M.ACK)
+        if (ack) {
+          const timer = setInterval(() => !socket.destroyed && game.send(M.ACK, u32(handled)), 100);
+          socket.on('close', () => clearInterval(timer));
+        }
         resolve(game);
       });
       game.send(M.HELLO, Buffer.concat([u16(PROTOCOL_VERSION), z(name), z('dev'),
@@ -137,8 +135,22 @@ export function npcWorld({ stalkers = 30, monsters = 10, size = 400, seed = 1, w
   };
 }
 
-// one NPC as coop_npc.cpp write_state writes it, without its id
+const s16 = (...values) => {
+  const b = Buffer.alloc(values.length * 2);
+  values.forEach((v, i) => b.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(v))), i * 2));
+  return b;
+};
+const angle16 = (a) => s16((Math.atan2(Math.sin(a), Math.cos(a)) / Math.PI) * 32767);
+
+// one NPC as coop_npc.cpp write_state writes it, without its id: heading and aim quaternions in 16 bits
 export function npcBlob(n) {
+  return Buffer.concat([f32(...n.pos), angle16(n.heading), f32(n.heading, 0, n.heading, 0, n.health), u8(n.stalker ? 1 : 0),
+    ...(n.stalker ? [u8(1), s16(...n.aim.map((q) => Math.max(-1, Math.min(1, q - 0.5)) * 32767))] : []), u8(n.parts),
+    ...n.motions.map((m, i) => Buffer.concat([u32(m), f32(n.times[i])])), u32(n.item)]);
+}
+
+// protocol 28's layout (every value a float), for the old protocol's bytes in the bench
+export function npcBlobFloats(n) {
   return Buffer.concat([f32(...n.pos, n.heading, n.heading, 0, n.heading, 0, n.health), u8(n.stalker ? 1 : 0),
     ...(n.stalker ? [u8(1), f32(...n.aim)] : []), u8(n.parts),
     ...n.motions.map((m, i) => Buffer.concat([u32(m), f32(n.times[i])])), u32(n.item)]);
@@ -146,7 +158,7 @@ export function npcBlob(n) {
 
 // protocol 28: NPC_STATES as the authority sends it, every NPC in full (no helicopters: their count 0)
 export function npcStatesLegacy(level, npcs) {
-  return Buffer.concat([z(level), u16(npcs.length), ...npcs.map((n) => Buffer.concat([u32(n.id), npcBlob(n)])), u8(0)]);
+  return Buffer.concat([z(level), u16(npcs.length), ...npcs.map((n) => Buffer.concat([u32(n.id), npcBlobFloats(n)])), u8(0)]);
 }
 
 // protocol 29: a snapshot as the authority sends it (coop_npc.cpp send_states): parts of at most perPart NPCs, the

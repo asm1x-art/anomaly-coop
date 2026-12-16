@@ -9,6 +9,8 @@ export const NET_DEFAULTS = {
   peer_other_level_ms: 1000, // a player on another level (or in the menu) hears where a player is this often at most
   host_npc_ms: 1000,         // the host gets each NPC this often (it only keeps track of the squads)
   congest_kb: 64,            // a game's link with more than this waiting to go out is backed up: states wait for it
+  inflight_kb: 16,           // ... or with more than this sent and not yet handled by the game, as its ACKs say (the
+                             // system's own send buffer can hold seconds of a slow link: the game's word is what counts)
   // a level's NPCs (protocol 29, createNpcReplication)
   npc_near_m: 50,        // m: NPCs this near a player go to its game with every snapshot of the authority's
   npc_mid_m: 120,        // m: up to here at most every npc_mid_ms, farther every npc_far_ms
@@ -38,12 +40,18 @@ export function countIn(stats, type, bytes) {
 
 // One game's way out. send: an event, written at once; the states held from the same sender go (they are older,
 // and must not come after it). state: written at once unless the link is backed up, else held under key, the newer
-// one taking the older one's place. The held ones go when the link has drained.
-export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 1024, stats = createNetStats(),
-  onBytes = () => {} } = {}) {
+// one taking the older one's place. The held ones go when the link has drained. Backed up: more than congestBytes
+// waiting in Node, or, once the game has said how much it handled (ack, M.ACK), more than inflightBytes on the way.
+export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 1024,
+  inflightBytes = NET_DEFAULTS.inflight_kb * 1024, stats = createNetStats(), onBytes = () => {} } = {}) {
   const held = new Map(); // key -> { from, type, payload }
+  let written = 0; // bytes written this connection, wrapping at 32 bits as the game's count does
+  let acked = null; // what the game last said it handled (null: it never said: an older game)
+  const backedUp = () => socket.writableLength > congestBytes ||
+    (acked !== null && ((written - acked) >>> 0) > inflightBytes);
   const write = (type, payload) => {
     const frame = encode(type, payload);
+    written = (written + frame.length) >>> 0;
     count(stats.out, type, frame.length);
     onBytes(frame.length);
     socket.write(frame);
@@ -59,7 +67,7 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
   const check = () => {
     timer = null;
     if (!held.size || socket.destroyed) return;
-    if (socket.writableLength <= congestBytes) flush();
+    if (!backedUp()) flush();
     else timer = setTimeout(check, FLUSH_CHECK_MS);
   };
   socket.on('drain', () => held.size && flush());
@@ -76,7 +84,7 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
       write(type, payload);
     },
     state(key, from, type, payload) {
-      if (socket.writableLength <= congestBytes && !held.has(key)) {
+      if (!backedUp() && !held.has(key)) {
         write(type, payload);
         return true;
       }
@@ -87,7 +95,12 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
       return false;
     },
     forget,
-    backedUp: () => socket.writableLength > congestBytes,
+    backedUp,
+    ack(bytes) {
+      acked = bytes >>> 0;
+      if (held.size && !backedUp()) flush();
+    },
+    inFlight: () => (acked === null ? null : (written - acked) >>> 0),
     heldCount: () => held.size,
   };
 }

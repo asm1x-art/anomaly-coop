@@ -131,6 +131,8 @@ export const M = {
   EXIT_THINGS_REQUEST: 66, // s->c, to the host: u32 save id, stringZ name: the things that player's shadow holds
   NPC_REPL: 68,       // s->c: a level's NPCs for this game, as the server keeps them (replication.js): stringZ level, u16
                       // count, per NPC u32 id, u8 NPC_KIND, u8 seq, a full block, the words changed, or nothing
+  ACK: 69,            // c->s: u32 bytes of the server's messages the game has handled so far (4-byte size + message each,
+                      // wrapping), every 100 ms: states wait while too many are on their way (replication.js)
   EXIT_THINGS: 67,    // c->s, the host: u32 save id, u32 total, u32 offset, data (u16 count, per thing u16 size and
                       // its state as OBJECT_STATE has it): with the record and progress the server has, the exit save
 };

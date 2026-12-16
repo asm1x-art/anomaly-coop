@@ -775,7 +775,7 @@ tests=1` : ''));
     socket.setNoDelay(true);
     const id = nextId++;
     const addr = `${socket.remoteAddress}:${socket.remotePort}`;
-    const out = createOutbox(socket, { congestBytes: netCfg.congest_kb * 1024, stats: netStats,
+    const out = createOutbox(socket, { congestBytes: netCfg.congest_kb * 1024, inflightBytes: netCfg.inflight_kb * 1024, stats: netStats,
       onBytes: (bytes) => (traffic.out += bytes) });
     const send = (type, payload, from = null) => out.send(type, payload, from);
     let client = null; // set after HELLO
@@ -869,6 +869,9 @@ tests=1` : ''));
             if (otherId !== id && other.state) send(M.PEER_STATE, peerState(otherId, other));
           break;
         }
+        case M.ACK:
+          if (payload.length >= 4) out.ack(payload.readUInt32LE(0));
+          break;
         case M.PING:
           if (payload.length >= 8) client.ping = payload.readUInt32LE(4);
           send(M.PONG, payload.subarray(0, 4));

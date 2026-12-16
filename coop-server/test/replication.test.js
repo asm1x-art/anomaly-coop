@@ -253,3 +253,44 @@ test('a backed-up link: states in between are dropped, an event is not, and no o
     closeAll(server);
   }
 });
+
+test('a game that handles nothing (its ACK stands still) gets states held back, events still; the newest once it catches up', async () => {
+  const server = await startServer(options({ inflight_kb: 2 }));
+  const { port } = server.address();
+  try {
+    const a = await game(port, 'a');
+    const b = await game(port, 'b', { ack: false });
+    a.send(M.ACTOR_STATE, actorState('l01_escape', [0, 0, 0], 0));
+    b.send(M.ACTOR_STATE, actorState('l01_escape', [5, 0, 0], 0));
+    for (const g of [a, b]) await roundTrip(g);
+    const xs = [];
+    b.on(M.PEER_STATE, (p) => xs.push(p.readFloatLE(p.indexOf(0, p.indexOf(0, 4) + 1) + 1)));
+    let deaths = 0;
+    b.on(M.ENTITY_DEATH, () => deaths++);
+    // b says it handled nothing past its welcome: everything since is on its way
+    const stamp = Buffer.alloc(4);
+    b.send(M.ACK, stamp);
+    await roundTrip(b);
+    for (let i = 0; i < 100; i++) a.send(M.ACTOR_STATE, actorState('l01_escape', [i, 0, 0], 0));
+    a.send(M.ENTITY_DEATH, Buffer.alloc(30));
+    for (let i = 100; i < 110; i++) a.send(M.ACTOR_STATE, actorState('l01_escape', [i, 0, 0], 0));
+    await roundTrip(a);
+    await roundTrip(b);
+    assert.equal(deaths, 1);
+    assert.ok(xs.length < 40, `states held back (${xs.length} of 110)`);
+    assert.notEqual(xs.at(-1), 109);
+    // it catches up
+    const stats = () => server.coop.netStats();
+    const heldBefore = stats().held;
+    assert.ok(heldBefore > 0);
+    b.send(M.ACK, Buffer.from([0, 0, 0, 0])); // still nothing handled: nothing changes
+    await wait(60);
+    assert.notEqual(xs.at(-1), 109);
+    b.send(M.ACK, (() => { const x = Buffer.alloc(4); x.writeUInt32LE(b.handledBytes(), 0); return x; })());
+    await wait(60);
+    await roundTrip(b);
+    assert.equal(xs.at(-1), 109);
+  } finally {
+    closeAll(server);
+  }
+});
