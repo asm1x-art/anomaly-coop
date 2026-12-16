@@ -1,9 +1,10 @@
 // Wire format shared with the engine (src/xrGame/coop/coop_net.h):
 // u32 size | NET_Packet bytes (u16 type | payload), little-endian.
 
-export const PROTOCOL_VERSION = 30; // 28: 32-bit object ids (u32 wherever a message carries one); 29: NPCs replicated by the
+export const PROTOCOL_VERSION = 31; // 28: 32-bit object ids (u32 wherever a message carries one); 29: NPCs replicated by the
                                     // server (NPC_STATES in blocks, NPC_REPL: replication.js); 30: a player's model, item and
-                                    // faction in ACTOR_STATE only when they change
+                                    // faction in ACTOR_STATE only when they change; 31: world saves in parts (save_parts.js),
+                                    // which older builds cannot load
 
 // engine id generator (xrServer::id_generator_type): blocks of 256 ids; the game says how many it uses (its
 // system.ltx [object_ids] limit), at most ID_BLOCK_MAX (OBJECT_ID_CAPACITY / 256)

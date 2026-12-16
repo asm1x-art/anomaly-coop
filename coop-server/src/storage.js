@@ -2,15 +2,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { normalizeSettings } from './settings.js';
+import { splitSave } from './save_parts.js';
 
 // Everything the server keeps between runs, in one directory:
 //   saves/<revision>/       every world the server was given; the last one is the world now:
 //     world.scop, world.scoc  a save of the sim master's game (.scoc holds Lua state)
+//     world.scop.parts        instead of world.scop when the game wrote it in parts (save_parts.js): { size, head:
+//                             base64 header and part table, parts: [hash] }, the parts in parts/; the file is head +
+//                             the parts joined, byte for byte what the game sent
 //     characters.json         the players' records as they were then, to go back to with it
 //     meta.json               { revision, owner, time, name, reason, who, from?, clock? }: owner is whose actor
 //                             the save's actor is; reason: auto, quick, named, join, leave, exit, new,
 //                             rollback (from: the save it went back to); who: the player it was for; clock:
 //                             the world's game time (ms) when it came, for a rollback to take the clock back to
+//   parts/<2 hex>/<hash>    the parts of world saves (hash: the first 20 bytes of the part's SHA-256, hex), each
+//                           kept once however many saves have it; gone when no save has it any more
+//   damaged-saves/<revision>/ a save found damaged on start (a part missing or not matching), moved out of the way
 //   leases.json             { block: player }: id blocks, they must outlive restarts like the world does
 //   characters.json         { player: base64 record }: position, money... as the client sent it
 //   facts.json              { key: value }: facts about the world the games report (protocol.js FACT); saves keep
@@ -57,7 +64,7 @@ export const safeFileName = (file) => String(file).replace(/^.*[\\/]/, '').repla
 // 2: 32-bit object ids (protocol 28): saves, the journal, things and leases of format 1 (16-bit ids) don't fit
 export const DATA_FORMAT = 2;
 // the world and everything that only makes sense with it (resetWorld drops the same)
-const WORLD_DATA = ['saves', 'leases.json', 'characters.json', 'groups.json', 'facts.json', 'clock.json', 'journal.jsonl',
+const WORLD_DATA = ['saves', 'parts', 'damaged-saves', 'leases.json', 'characters.json', 'groups.json', 'facts.json', 'clock.json', 'journal.jsonl',
   'progress', 'personal', 'personal_next.json'];
 
 // A world of an older data format can't be loaded by the games of this one: move it aside, never delete it
@@ -104,6 +111,58 @@ export function openStorage(dir, log = console.log) {
   let facts = readJson('facts.json', {});
 
   const saveFile = (revision, name) => path.join('saves', String(revision), name);
+  const PARTS = '.parts'; // world.scop.parts: the manifest of a world file kept in parts
+  const partFile = (hash) => path.join('parts', hash.slice(0, 2), hash);
+  const hasWorldFile = (revision, f) =>
+    fs.existsSync(file(saveFile(revision, f))) || fs.existsSync(file(saveFile(revision, f + PARTS)));
+  const manifest = (revision, f) => readJson(saveFile(revision, f + PARTS), null);
+  // hash -> how many saves have the part (built on start from the manifests, kept up to date)
+  const partRefs = new Map();
+  const refParts = (hashes, by) => {
+    for (const h of hashes) {
+      const n = (partRefs.get(h) ?? 0) + by;
+      if (n > 0) partRefs.set(h, n);
+      else {
+        partRefs.delete(h);
+        fs.rmSync(file(partFile(h)), { force: true });
+      }
+    }
+  };
+  const saveParts = (revision) => WORLD_FILES.flatMap((f) => manifest(revision, f)?.parts ?? []);
+  let lastWrite = null; // { bytes, parts, newParts, newBytes } of the last world.scop written in parts
+  // a world file as it goes on disk: in parts when the game wrote it so, else whole
+  const writeWorldFile = (revision, f, data) => {
+    const split = splitSave(data);
+    if (!split || split.error) {
+      writeAtomic(saveFile(revision, f), data);
+      return;
+    }
+    const hashes = [];
+    let newParts = 0, newBytes = 0;
+    for (const part of split.parts) {
+      const hash = crypto.createHash('sha256').update(part).digest('hex').slice(0, 40);
+      hashes.push(hash);
+      if (partRefs.has(hash) && fs.existsSync(file(partFile(hash)))) continue;
+      fs.mkdirSync(path.dirname(file(partFile(hash))), { recursive: true });
+      writeAtomic(partFile(hash), part);
+      newParts++;
+      newBytes += part.length;
+    }
+    refParts(hashes, 1);
+    writeAtomic(saveFile(revision, f + PARTS), JSON.stringify({ size: data.length, head: split.head.toString('base64'), parts: hashes }));
+    lastWrite = { bytes: data.length, parts: hashes.length, newParts, newBytes };
+  };
+  // the file as the game sent it; throws when a part is missing or the result does not check out
+  const readWorldFile = (revision, f) => {
+    const m = manifest(revision, f);
+    if (!m) return fs.readFileSync(file(saveFile(revision, f)));
+    const lost = m.parts.find((h) => !fs.existsSync(file(partFile(h))));
+    if (lost) throw new Error(`save ${revision}: ${f} is damaged (part ${lost} is missing)`);
+    const data = Buffer.concat([Buffer.from(m.head, 'base64'), ...m.parts.map((h) => fs.readFileSync(file(partFile(h))))]);
+    const split = data.length === m.size ? splitSave(data) : { error: `${data.length} bytes, not ${m.size}` };
+    if (!split || split.error) throw new Error(`save ${revision}: ${f} is damaged (${split?.error ?? 'not in parts'})`);
+    return data;
+  };
   const playerDir = (name) => Buffer.from(name, 'utf8').toString('hex');
   const text2taken = (text) => text.split('\n').filter(Boolean).flatMap((line) => {
     try {
@@ -133,8 +192,25 @@ export function openStorage(dir, log = console.log) {
   // oldest first; a save counts once its meta.json, written last, is there
   const saves = fs.existsSync(file('saves')) ? fs.readdirSync(file('saves'))
     .map((d) => readJson(path.join('saves', d, 'meta.json'), null))
-    .filter((m) => m && WORLD_FILES.every((f) => fs.existsSync(file(saveFile(m.revision, f)))))
+    .filter((m) => m && WORLD_FILES.every((f) => hasWorldFile(m.revision, f)))
     .sort((a, b) => a.revision - b.revision) : [];
+  for (const m of saves) refParts(saveParts(m.revision), 1);
+  // the world must load: a newest save that is damaged (a part lost or changed on disk) goes aside, the one before
+  // it is the world
+  while (saves.length) {
+    const { revision } = saves.at(-1);
+    try {
+      WORLD_FILES.forEach((f) => readWorldFile(revision, f));
+      break;
+    } catch (e) {
+      log(`${e.message}: moved to damaged-saves/${revision}, the world is the save before it`);
+      const parts = saveParts(revision);
+      fs.mkdirSync(file('damaged-saves'), { recursive: true });
+      fs.renameSync(file(saveFile(revision, '')), file(path.join('damaged-saves', String(revision))));
+      saves.pop();
+      refParts(parts, -1);
+    }
+  }
 
   return {
     movedOldWorld: () => movedOldWorld, // where an older format's world went on this start (null: nowhere)
@@ -261,7 +337,27 @@ export function openStorage(dir, log = console.log) {
       return last ? { owner: last.owner, revision: last.revision } : null;
     },
     readWorld(revision = saves.at(-1).revision) {
-      return WORLD_FILES.map((f) => fs.readFileSync(file(saveFile(revision, f))));
+      return WORLD_FILES.map((f) => readWorldFile(revision, f));
+    },
+    // { bytes, parts, newParts, newBytes } of the last world file written in parts, null: none yet
+    lastWrite: () => lastWrite,
+    // what the saves take on disk: { saves, whole: bytes of the world files as the games sent them, stored: bytes on
+    // disk (files kept whole + the parts, each once) }
+    worldBytes() {
+      let whole = 0, stored = 0;
+      for (const m of saves) {
+        for (const f of WORLD_FILES) {
+          const man = manifest(m.revision, f);
+          if (man) whole += man.size;
+          else {
+            const size = fs.statSync(file(saveFile(m.revision, f))).size;
+            whole += size;
+            stored += size;
+          }
+        }
+      }
+      for (const h of partRefs.keys()) stored += fs.statSync(file(partFile(h)), { throwIfNoEntry: false })?.size ?? 0;
+      return { saves: saves.length, whole, stored };
     },
     saves: () => saves.slice(),
     // the last save that went back to an older one: games running anything from before it run an old world
@@ -269,6 +365,8 @@ export function openStorage(dir, log = console.log) {
     // the world and everything that only makes sense with it: saves, characters, id leases, groups
     resetWorld() {
       fs.rmSync(file('saves'), { recursive: true, force: true });
+      fs.rmSync(file('parts'), { recursive: true, force: true });
+      partRefs.clear();
       for (const f of ['leases.json', 'characters.json', 'groups.json', 'facts.json', 'clock.json', 'journal.jsonl'])
         fs.rmSync(file(f), { force: true }); // WORLD_DATA, the folders below
       facts = {};
@@ -413,7 +511,9 @@ export function openStorage(dir, log = console.log) {
     deleteSave(revision) {
       const at = saves.findIndex((m) => m.revision === revision);
       if (at === -1 || at === saves.length - 1) return false;
+      const parts = saveParts(revision);
       fs.rmSync(file(saveFile(revision, '')), { recursive: true, force: true });
+      refParts(parts, -1);
       saves.splice(at, 1);
       return true;
     },
@@ -448,7 +548,8 @@ export function openStorage(dir, log = console.log) {
     writeWorld(owner, files, { name = '', reason = 'auto', who = '', from, clock, empty } = {}) {
       const revision = (saves.at(-1)?.revision ?? 0) + 1;
       fs.mkdirSync(file(saveFile(revision, '')), { recursive: true });
-      WORLD_FILES.forEach((f, i) => writeAtomic(saveFile(revision, f), files[i]));
+      lastWrite = null;
+      WORLD_FILES.forEach((f, i) => writeWorldFile(revision, f, files[i]));
       writeAtomic(saveFile(revision, 'characters.json'), JSON.stringify(characters, null, 1));
       writeAtomic(saveFile(revision, 'facts.json'), JSON.stringify(facts, null, 1));
       copyProgress('progress', saveFile(revision, 'progress'));
