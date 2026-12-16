@@ -22,6 +22,9 @@ namespace prof_stats
 	static bool g_pending = false;
 	static float g_seconds = 0;
 	static bool g_collecting = false; // a prof_stats collection runs (on may also be set by the spike watch)
+	// tools/bench: the running collection's label (empty: log only) and whether it times the frames only
+	static string128 g_label = "", g_pending_label = "";
+	static bool g_frames_only = false, g_pending_frames_only = false;
 
 	// console prof_spikes <ms> (kept in user.ltx, 0 = off): the marks count all the time, and every frame longer than
 	// this goes into the log with its main thread marks ("* [prof] spike" lines), to catch rare stalls while playing
@@ -85,10 +88,45 @@ namespace prof_stats
 		}
 	}
 
-	void start(float seconds)
+	void start(float seconds, const char* label, bool frames_only)
 	{
 		g_seconds = seconds;
+		xr_strcpy(g_pending_label, label ? label : "");
+		g_pending_frames_only = frames_only;
 		g_pending = true; // begins at the next frame, on the main thread
+	}
+
+	void bench_line(const char* line)
+	{
+		string_path fn;
+		FS.update_path(fn, "$app_data_root$", "bench_results.jsonl");
+		if (FILE* f = fopen(fn, "ab"))
+		{
+			fputs(line, f);
+			fputs("\n", f);
+			fclose(f);
+		}
+	}
+
+	// a JSON string: the mark names are C++ function and class names, only quotes and backslashes need care
+	static void json_str(xr_string& out, const char* v)
+	{
+		out += '"';
+		for (; *v; ++v)
+		{
+			if (*v == '"' || *v == '\\')
+				out += '\\';
+			if ((unsigned char)*v >= 32)
+				out += *v;
+		}
+		out += '"';
+	}
+
+	static void json_num(xr_string& out, const char* key, double v)
+	{
+		string128 buf;
+		xr_sprintf(buf, ",\"%s\":%.3f", key, v);
+		out += buf;
 	}
 
 	static double ms(u64 t) { return double(t) * 1000.0 / double(CPU::qpc_freq); }
@@ -120,6 +158,61 @@ namespace prof_stats
 		Msg("* [prof] %u frames in %.1f s: %.1f fps, frame avg %.2f ms, median %.2f, 99%% %.2f, worst %.2f ms", g_frames,
 			total_ms / 1000.0, frames * 1000.0 / total_ms, total_ms / frames, pct(g_frame_times, 0.5),
 			pct(g_frame_times, 0.99), ms(g_worst));
+		// "1% low": the fps of the slowest 1% of the frames (their average frame time), the same for 0.1%
+		auto low_fps = [](const xr_vector<u64>& v, double share) {
+			if (v.empty())
+				return 0.0;
+			size_t n = size_t(double(v.size()) * share);
+			if (n < 1)
+				n = 1;
+			u64 sum = 0;
+			for (size_t i = v.size() - n; i < v.size(); ++i)
+				sum += v[i];
+			const double avg = ms(sum) / double(n);
+			return avg > 0 ? 1000.0 / avg : 0.0;
+		};
+		const double median = pct(g_frame_times, 0.5);
+		u32 over_2x = 0, over_33 = 0, over_50 = 0, over_100 = 0;
+		for (u64 t : g_frame_times)
+		{
+			const double f = ms(t);
+			over_2x += f > 2.0 * median;
+			over_33 += f > 33.3;
+			over_50 += f > 50.0;
+			over_100 += f > 100.0;
+		}
+		Msg("* [prof] 1%% low %.1f fps, 0.1%% low %.1f fps, frames over 2x median %u, over 33/50/100 ms %u/%u/%u",
+			low_fps(g_frame_times, 0.01), low_fps(g_frame_times, 0.001), over_2x, over_33, over_50, over_100);
+		xr_string js;
+		if (g_label[0])
+		{
+			js = "{\"type\":\"frames\",\"label\":";
+			json_str(js, g_label);
+			string256 buf;
+			xr_sprintf(buf, ",\"frames\":%u,\"marks\":%s", g_frames, g_frames_only ? "false" : "true");
+			js += buf;
+			json_num(js, "seconds", total_ms / 1000.0);
+			json_num(js, "fps", frames * 1000.0 / total_ms);
+			json_num(js, "ms_avg", total_ms / frames);
+			json_num(js, "ms_median", median);
+			json_num(js, "ms_p99", pct(g_frame_times, 0.99));
+			json_num(js, "ms_p999", pct(g_frame_times, 0.999));
+			json_num(js, "ms_max", ms(g_worst));
+			json_num(js, "low1_fps", low_fps(g_frame_times, 0.01));
+			json_num(js, "low01_fps", low_fps(g_frame_times, 0.001));
+			xr_sprintf(buf, ",\"over_2x_median\":%u,\"over_33ms\":%u,\"over_50ms\":%u,\"over_100ms\":%u", over_2x, over_33,
+				over_50, over_100);
+			js += buf;
+		}
+		if (g_frames_only)
+		{
+			if (g_label[0])
+			{
+				js += "}";
+				bench_line(js.c_str());
+			}
+			return;
+		}
 
 		xr_vector<slot*> list;
 		{
@@ -128,6 +221,31 @@ namespace prof_stats
 				if (s->main_calls || s->other_calls)
 					list.push_back(s);
 		}
+		// tools/bench: every mark that ran ("main"/"other": ms per frame, calls per frame, longest call ms)
+		auto json_marks = [&](const char* key, bool main) {
+			if (!g_label[0])
+				return;
+			js += ",\"";
+			js += key;
+			js += "\":[";
+			bool first = true;
+			for (slot* s : list)
+			{
+				const u64 calls = main ? s->main_calls : s->other_calls;
+				if (!calls)
+					continue;
+				if (!first)
+					js += ",";
+				first = false;
+				js += "[";
+				json_str(js, s->name);
+				string128 buf;
+				xr_sprintf(buf, ",%.4f,%.2f,%.3f]", ms(main ? s->main_t : s->other_t) / frames, double(calls) / frames,
+					ms(main ? s->main_max : s->other_max));
+				js += buf;
+			}
+			js += "]";
+		};
 		std::sort(list.begin(), list.end(), [](slot* a, slot* b) { return a->main_t > b->main_t; });
 		Msg("* [prof] main thread: ms per frame (a mark includes the marks inside it) | calls per frame | longest call ms");
 		u32 shown = 0;
@@ -138,6 +256,7 @@ namespace prof_stats
 			Msg("* [prof]   %8.3f | %8.1f | %7.2f  %s", ms(s->main_t) / frames, double(s->main_calls) / frames,
 				ms(s->main_max), s->name);
 		}
+		json_marks("main", true);
 		std::sort(list.begin(), list.end(), [](slot* a, slot* b) { return a->other_t > b->other_t; });
 		Msg("* [prof] other threads: ms per frame | calls per frame | longest call ms");
 		shown = 0;
@@ -147,6 +266,12 @@ namespace prof_stats
 				break;
 			Msg("* [prof]   %8.3f | %8.1f | %7.2f  %s", ms(s->other_t) / frames, double(s->other_calls) / frames,
 				ms(s->other_max), s->name);
+		}
+		json_marks("other", false);
+		if (g_label[0])
+		{
+			js += "}";
+			bench_line(js.c_str());
 		}
 		Msg("* [prof] the slowest frame (%.2f ms), main thread marks:", ms(g_worst));
 		shown = 0;
@@ -178,8 +303,14 @@ namespace prof_stats
 			g_worst_marks.clear();
 			g_begin = g_last_frame = now;
 			g_end = now + u64(double(g_seconds) * double(CPU::qpc_freq));
-			g_collecting = on = true;
-			Msg("* [prof] collecting for %.0f s", g_seconds);
+			xr_strcpy(g_label, g_pending_label);
+			g_frames_only = g_pending_frames_only;
+			g_collecting = true;
+			on = !g_frames_only || watch;
+			if (watch)
+				g_spike_last = now;
+			Msg("* [prof] collecting for %.0f s%s%s%s", g_seconds, g_label[0] ? ": " : "", g_label,
+				g_frames_only ? " (frame times only)" : "");
 			return;
 		}
 		if (watch && !on)
@@ -192,7 +323,7 @@ namespace prof_stats
 			Msg("* [prof] watching for frames over %.0f ms", spike_ms);
 			return;
 		}
-		if (!on)
+		if (!on && !g_collecting)
 			return;
 
 		// the frame that just ended
@@ -257,6 +388,6 @@ namespace prof_stats
 			g_collecting = false;
 			report();
 		}
-		on = g_collecting || watch;
+		on = (g_collecting && !g_frames_only) || watch;
 	}
 }

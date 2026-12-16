@@ -17,6 +17,8 @@ namespace prof_stats { XRCORE_API extern float spike_ms; } // xrCore/prof_stats.
 
 #include "xr_object.h"
 #include "MonitorList.h"
+#include <psapi.h>
+#include <cmath>
 
 xr_token* vid_quality_token = NULL;
 
@@ -72,13 +74,106 @@ class CCC_ProfStats : public IConsole_Command
 {
 public:
 	CCC_ProfStats(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	// prof_stats <seconds> [label] [frames]: a label (tools/bench) also writes the summary as a JSON line into
+	// $app_data_root$\bench_results.jsonl; "frames": frame times only, the marks stay off
 	virtual void Execute(LPCSTR args)
 	{
 		float seconds = 10.f;
+		string128 label = "", mode = "";
 		if (args && args[0])
-			seconds = (float)atof(args);
+			sscanf(args, "%f %127s %127s", &seconds, label, mode);
 		clamp(seconds, 1.f, 600.f);
-		prof_stats::start(seconds);
+		prof_stats::start(seconds, label, !xr_strcmp(mode, "frames"));
+	}
+};
+
+// tools/bench: bench_mem <label> writes the process memory (private bytes = commit, working set, peaks) and the
+// system's free commit as a JSON line into $app_data_root$\bench_results.jsonl
+class CCC_BenchMem : public IConsole_Command
+{
+public:
+	CCC_BenchMem(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args)
+	{
+		PROCESS_MEMORY_COUNTERS_EX pmc = {};
+		pmc.cb = sizeof(pmc);
+		K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
+		MEMORYSTATUSEX ms = {};
+		ms.dwLength = sizeof(ms);
+		GlobalMemoryStatusEx(&ms);
+		const double mb = 1024.0 * 1024.0;
+		// PrivateUsage and PagefileUsage are the same on Windows (the process's commit); Wine leaves PrivateUsage 0
+		const SIZE_T priv = pmc.PrivateUsage ? pmc.PrivateUsage : pmc.PagefileUsage;
+		string512 line;
+		xr_sprintf(line, "{\"type\":\"mem\",\"label\":\"%s\",\"private_mb\":%.1f,\"peak_private_mb\":%.1f,"
+			"\"working_set_mb\":%.1f,\"peak_working_set_mb\":%.1f,\"sys_commit_free_mb\":%.1f,\"sys_phys_free_mb\":%.1f}",
+			args && args[0] ? args : "-", double(priv) / mb, double(pmc.PeakPagefileUsage) / mb,
+			double(pmc.WorkingSetSize) / mb, double(pmc.PeakWorkingSetSize) / mb, double(ms.ullAvailPageFile) / mb,
+			double(ms.ullAvailPhys) / mb);
+		prof_stats::bench_line(line);
+		Msg("* [bench] %s", line);
+	}
+};
+
+// tools/bench: bench_shot <label> takes a screenshot (the usual ss_*.jpg/png in $screenshots$) and notes the label as a
+// JSON line, so the runner can give the file the label's name
+class CCC_BenchShot : public IConsole_Command
+{
+public:
+	CCC_BenchShot(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args)
+	{
+		string256 line;
+		xr_sprintf(line, "{\"type\":\"shot\",\"label\":\"%s\",\"taken\":%s}", args && args[0] ? args : "-",
+			g_null_render ? "false" : "true");
+		prof_stats::bench_line(line);
+		if (!g_null_render) // no back buffer to read: the screenshot code crashes
+			Render->Screenshot();
+	}
+};
+
+// tools/bench (task 4): iFloor/iCeil (_bitwise.h, bit tricks with shifts that are UB outside 0..31) against
+// floorf/ceilf on this CPU and compiler: ns per call and how many results differ, as a JSON line
+class CCC_BenchIFloor : public IConsole_Command
+{
+public:
+	CCC_BenchIFloor(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args)
+	{
+		const u32 n = 1u << 20, reps = 16;
+		xr_vector<float> v(n);
+		u32 seed = 12345;
+		for (u32 i = 0; i < n; ++i)
+		{
+			seed = seed * 1664525u + 1013904223u;
+			v[i] = (float(seed >> 8) / float(1u << 24) - 0.5f) * 8192.f; // -4096..4096, the range of grid/cell math
+		}
+		volatile int sink = 0;
+		auto run = [&](auto f) {
+			const u64 t0 = CPU::QPC();
+			int acc = 0;
+			for (u32 r = 0; r < reps; ++r)
+				for (u32 i = 0; i < n; ++i)
+					acc += f(v[i]);
+			sink = sink + acc;
+			return double(CPU::QPC() - t0) * 1e9 / double(CPU::qpc_freq) / double(n * reps);
+		};
+		const double t_ifloor = run([](float x) { return iFloor(x); });
+		const double t_floorf = run([](float x) { return int(std::floor(x)); });
+		const double t_iceil = run([](float x) { return iCeil(x); });
+		const double t_ceilf = run([](float x) { return int(std::ceil(x)); });
+		u32 diff_floor = 0, diff_ceil = 0;
+		for (u32 i = 0; i < n; ++i)
+		{
+			diff_floor += iFloor(v[i]) != int(std::floor(v[i]));
+			diff_ceil += iCeil(v[i]) != int(std::ceil(v[i]));
+		}
+		string512 line;
+		xr_sprintf(line, "{\"type\":\"ifloor\",\"label\":\"%s\",\"ns_ifloor\":%.3f,\"ns_floorf\":%.3f,\"ns_iceil\":%.3f,"
+			"\"ns_ceilf\":%.3f,\"diff_floor\":%u,\"diff_ceil\":%u,\"values\":%u}", args && args[0] ? args : "-", t_ifloor,
+			t_floorf, t_iceil, t_ceilf, diff_floor, diff_ceil, n);
+		prof_stats::bench_line(line);
+		Msg("* [bench] %s", line);
 	}
 };
 
@@ -1054,6 +1149,9 @@ void CCC_Register()
 	CMD1(CCC_Help, "help");
 	CMD1(CCC_Quit, "quit");
 	CMD1(CCC_ProfStats, "prof_stats");
+	CMD1(CCC_BenchMem, "bench_mem");
+	CMD1(CCC_BenchIFloor, "bench_ifloor");
+	CMD1(CCC_BenchShot, "bench_shot");
 	// frames longer than this many ms go into the log with their marks (prof_stats.h), 0 = off; kept in user.ltx
 	CMD4(CCC_Float, "prof_spikes", &prof_stats::spike_ms, 0.f, 10000.f);
 	CMD1(CCC_Start, "start");

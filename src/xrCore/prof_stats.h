@@ -20,8 +20,12 @@ namespace prof_stats
 	// a mark named at run time (by the class of an object, say): one slot per (group, name) pair of stable strings
 	XRCORE_API slot* named(const char* group, const char* name);
 
-	// console: start a collection of `seconds`; the summary goes to the log when it ends
-	XRCORE_API void start(float seconds);
+	// console: start a collection of `seconds`; the summary goes to the log when it ends. With a label (tools/bench) the
+	// summary also goes as one JSON line into $app_data_root$\bench_results.jsonl; frames_only: frame times without the
+	// marks (no per-mark cost while measuring FPS)
+	XRCORE_API void start(float seconds, const char* label = nullptr, bool frames_only = false);
+	// one line appended to $app_data_root$\bench_results.jsonl (tools/bench)
+	XRCORE_API void bench_line(const char* line);
 	// the main thread, once per frame (CRenderDevice::on_idle)
 	XRCORE_API void frame();
 

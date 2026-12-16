@@ -301,6 +301,7 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 					dwBatch ++;
 					if (dwBatch == hw_BatchSize)
 					{
+						PROF_EVENT("detail draw"); // prof_stats: calls per frame = grass/detail draw calls
 						// flush
 						RDEVICE.Statistic->RenderDUMP_DT_Count += dwBatch;
 						u32 dwCNT_verts = dwBatch * Object.number_vertices;
@@ -318,6 +319,7 @@ void CDetailManager::hw_Render_dump(ref_constant x_array, u32 var_id, u32 lod_id
 			// flush if nessecary
 			if (dwBatch)
 			{
+				PROF_EVENT("detail draw");
 				RDEVICE.Statistic->RenderDUMP_DT_Count += dwBatch;
 				u32 dwCNT_verts = dwBatch * Object.number_vertices;
 				u32 dwCNT_prims = (dwBatch * Object.number_indices) / 3;
