@@ -108,6 +108,7 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
       if (held.size && !backedUp()) flush();
     },
     inFlight: () => (acked === null ? null : (written - acked) >>> 0),
+    written: () => written,
     heldCount: () => held.size,
   };
 }

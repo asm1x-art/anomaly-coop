@@ -100,6 +100,7 @@ namespace coop
 	static xr_string g_save_name, g_save_reason, g_save_who;
 	static LPCSTR EXIT_SAVE = "coop_exit";
 	static u32 g_pending_since = 0;
+	static u32 g_pending_handled = 0, g_pending_sent = 0; // save_marks() when the pending upload's save was made
 
 	// ai().alife() is const; the Lua alife() binding does the same (alife_simulator_script.cpp)
 	static CALifeSimulator& alife_rw()
@@ -148,6 +149,10 @@ namespace coop
 		P.w_stringZ(g_save_name.c_str());
 		P.w_stringZ(reason.c_str());
 		P.w_stringZ(g_save_who.empty() ? my_name().c_str() : g_save_who.c_str());
+		// what of the server's messages the save has and what of ours: the server drops the journal's changes it
+		// has instead of keeping the last journalOverlapMs of them (replayed onto a save that had them: "no such ...")
+		P.w_u32(g_pending_handled);
+		P.w_u32(g_pending_sent);
 		g_save_name.clear();
 		g_save_reason.clear();
 		g_save_who.clear();
@@ -966,6 +971,7 @@ namespace coop
 				*ext = 0;
 			g_pending_upload = name;
 			g_pending_since = Device.dwTimeContinual;
+			save_marks(g_pending_handled, g_pending_sent);
 		}
 	}
 

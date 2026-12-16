@@ -109,6 +109,13 @@ namespace coop
 		u32 m_last_actor_state = 0;
 		u32 m_last_ack = 0;
 		u32 m_handled_bytes = 0; // of what the server sent this connection, as it counts them (u32 size + message)
+		u32 m_sent_bytes = 0;    // of what we sent the server this connection, counted the same way
+		// both as they were two frames ago: a save made now has whatever those messages changed (a message is handled
+		// in one frame, the engine events it starts may run in the next), for the server's journal (save_marks)
+		u32 m_handled_mark[2] = {}, m_sent_mark[2] = {};
+	public:
+		void save_marks(u32& handled, u32& sent) const { handled = m_handled_mark[1]; sent = m_sent_mark[1]; }
+	private:
 		// set on the socket's thread when a pong comes: a pong left in the queue while a level loads (no frames)
 		// would count the whole load as the way there and back, and the world's clock (coop_time.cpp) adds half
 		// of it to the server's time
@@ -231,6 +238,8 @@ namespace coop
 		m_hello_sent = false;
 		m_welcomed = false;
 		m_handled_bytes = 0;
+		m_sent_bytes = 0;
+		m_handled_mark[0] = m_handled_mark[1] = m_sent_mark[0] = m_sent_mark[1] = 0;
 		m_client_id = 0;
 		m_master_id = 0;
 		m_rtt = 0;
@@ -398,6 +407,7 @@ namespace coop
 		if (m_state != eConnected)
 			return;
 		count(g_sent, g_sent_bytes, *(const u16*)P.B.data, P.B.count + sizeof(u32));
+		m_sent_bytes += P.B.count + sizeof(u32);
 
 		xr_vector<u8> buf(sizeof(u32) + P.B.count);
 		*(u32*)buf.data() = P.B.count;
@@ -749,6 +759,10 @@ namespace coop
 
 	void CClient::OnFrame()
 	{
+		m_handled_mark[1] = m_handled_mark[0];
+		m_handled_mark[0] = m_handled_bytes;
+		m_sent_mark[1] = m_sent_mark[0];
+		m_sent_mark[0] = m_sent_bytes;
 		// co-op sessions are debugged from the log while the games run
 		if (Device.dwTimeContinual - m_last_log_flush >= LOG_FLUSH_INTERVAL_MS)
 		{
@@ -926,6 +940,7 @@ namespace coop
 		return g_client.wait_for(done, timeout_ms, types);
 	}
 	void send(NET_Packet& P) { g_client.send(P); }
+	void save_marks(u32& handled, u32& sent) { g_client.save_marks(handled, sent); }
 	u32 my_id() { return g_client.id(); }
 	u32 ping_ms() { return g_client.rtt(); }
 	LPCSTR refusal() { return g_client.refusal().c_str(); }

@@ -311,9 +311,12 @@ tests=1` : ''));
     for (const c of clients.values()) c.send(M.WORLD_INFO, info);
   };
   // The journal: the world changes since the world's last save, as relayed. A player coming in gets the save and
-  // then these, and replays them while it loads: nobody saves for them. A new save keeps those that came within
+  // then these, and replays them while it loads: nobody saves for them. A game that says with its upload how much
+  // of this connection's messages its save has (bytes handled and sent, coop_save.cpp) gets exactly those dropped;
+  // from an older game, or for changes from before its connection, a new save keeps those that came within
   // journalOverlapMs before its upload began (the game made the save a little earlier, and may not have applied
-  // the latest yet); replaying one the save has changes nothing.
+  // the latest yet). Replaying a change the save has doesn't break it, but each one logs "no such ..." (a death of
+  // a body already released): 145 of them after an exit save.
   // Lua events that change the world (coop_sync.script, coop_events.script); the others are for the players there
   // the admin window's script events (coop_admin_do.script): the server's to a game, a game's report to the server
   const ADMIN_EVENT = 'coop_admin';
@@ -331,11 +334,22 @@ tests=1` : ''));
   const TAKE_RACE_MS = 10000;
   const takes = new Map(); // item id -> { by: client id, at }: its last take, until it moves again
   let journal = storage.journal(); // { time, message: u16 type, then the payload as relayed }, on disk too
-  const record = (type, payload) => {
+  // from, inAt: the sender and how many bytes it had sent this connection with it; outAt: client id -> how many
+  // bytes that client's connection had been sent with it (relayed right after record). In memory only.
+  const record = (type, payload, from = null, inAt = null) => {
     if (!storage.worldInfo()) return;
-    const entry = { time: Date.now(), message: Buffer.concat([u16(type), payload]) };
+    const entry = { time: Date.now(), message: Buffer.concat([u16(type), payload]), from, inAt, outAt: new Map() };
+    const frame = 6 + payload.length;
+    for (const [cid, c] of clients) if (cid !== from) entry.outAt.set(cid, (c.out.written() + frame) >>> 0);
     journal.push(entry);
     storage.appendJournal(entry);
+  };
+  // byte counts wrap at 32 bits as the game's do
+  const upTo = (at, mark) => ((mark - at) >>> 0) < 0x80000000;
+  const inSave = (entry, uploader, marks, since) => {
+    if (marks && entry.from === uploader && entry.inAt != null) return upTo(entry.inAt, marks.sent);
+    if (marks && entry.outAt?.has(uploader)) return upTo(entry.outAt.get(uploader), marks.handled);
+    return entry.time < since;
   };
   const setJournal = (entries) => {
     journal = entries;
@@ -1222,6 +1236,9 @@ tests=1` : ''));
           const sizes = WORLD_FILES.length * 4;
           const base = payload.length >= sizes + 4 ? payload.readUInt32LE(sizes) : 0;
           const [name, reason, who] = readStringsZ(payload, sizes + 4, 3);
+          let end = sizes + 4;
+          for (let i = 0; i < 3 && end > 0; i++) end = payload.indexOf(0, end) + 1;
+          const marks = end > 0 && payload.length >= end + 8 ? { handled: payload.readUInt32LE(end), sent: payload.readUInt32LE(end + 4) } : null;
           // the sim master's game is the world; on an empty server, the game of whoever claimed it; never a
           // game still running the world from before it was taken back to a save
           if (storage.worldInfo() ? id !== masterId() || base < storage.lastRollback() : creatorId !== null && creatorId !== id) {
@@ -1231,7 +1248,7 @@ tests=1` : ''));
           }
           // the save was just made: the clock now is its time, near enough
           upload = { files: WORLD_FILES.map((_, i) => Buffer.alloc(payload.readUInt32LE(i * 4))),
-            meta: { name, reason: reason || 'auto', who, clock: clock.isSet() ? clock.now() : undefined }, startedAt: Date.now() };
+            meta: { name, reason: reason || 'auto', who, clock: clock.isSet() ? clock.now() : undefined }, startedAt: Date.now(), marks };
           break;
         }
         case M.WORLD_CHUNK:
@@ -1246,7 +1263,10 @@ tests=1` : ''));
           log(`[${id}] '${client.name}' uploaded the world, revision ${revision} (${upload.meta.reason}${empty ? ', nobody in it' : ''})`);
           if (empty && before?.empty && before.reason === 'auto' && storage.deleteSave(before.revision))
             log(`the autosave before it, revision ${before.revision}, also of the empty world, dropped`);
-          setJournal(journal.filter((entry) => entry.time >= upload.startedAt - journalOverlapMs));
+          const since = upload.startedAt - journalOverlapMs;
+          const kept = journal.filter((entry) => !inSave(entry, id, upload.marks, since));
+          if (upload.marks) log(`[${id}] the save has ${journal.length - kept.length} of the journal's ${journal.length} change(s), ${kept.length} kept`);
+          setJournal(kept);
           upload = null;
           creatorId = null;
           announceWorld();
@@ -1257,7 +1277,7 @@ tests=1` : ''));
           break;
         }
         case M.ENTITY_DEATH:
-          record(type, payload);
+          record(type, payload, id, inBytes);
           broadcast(id, type, Buffer.from(payload));
           break;
         case M.GROUP:
@@ -1299,7 +1319,7 @@ tests=1` : ''));
             }
           }
           if (type !== M.SCRIPT_EVENT || JOURNAL_EVENTS.has(readStringZ(payload, 0)))
-            record(type, Buffer.concat([u32(id), payload]));
+            record(type, Buffer.concat([u32(id), payload]), id, inBytes);
           broadcast(id, type, Buffer.concat([u32(id), payload]));
           break;
         case M.NPC_STATES: {
@@ -1338,7 +1358,11 @@ tests=1` : ''));
       }
     };
 
-    const decode = createDecoder(handle);
+    let inBytes = 0; // what this connection sent, with the message being handled (u32 size + message, as the game counts)
+    const decode = createDecoder((type, payload) => {
+      inBytes = (inBytes + 6 + payload.length) >>> 0;
+      handle(type, payload);
+    });
     socket.on('data', (chunk) => {
       traffic.in += chunk.length;
       link.heard = Date.now();

@@ -179,6 +179,9 @@ namespace coop
 	extern int debug_mode;
 
 	bool is_connected();
+	// how much of the server's messages we had handled and how much we had sent two frames ago (u32 size + message,
+	// as the server counts them): with a world upload, so the server keeps only the journal's changes the save lacks
+	void save_marks(u32& handled, u32& sent);
 	bool is_link_up(); // connecting or connected, welcomed or not
 	void send(NET_Packet& P); // dropped unless connected
 

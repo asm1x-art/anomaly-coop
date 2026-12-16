@@ -18,8 +18,10 @@ function connect(port) {
   const queue = [];
   const waiters = [];
   // ROLES arrive on every join/leave; kept aside so tests can read the other messages in order
-  const client = { socket, roles: [], worldInfo: [], settings: [], groups: [], levels: [], hosts: [], time: [] };
+  // inBytes, outBytes: what came and went this connection, counted as the game counts them (save marks)
+  const client = { socket, roles: [], worldInfo: [], settings: [], groups: [], levels: [], hosts: [], time: [], inBytes: 0, outBytes: 0 };
   socket.on('data', createDecoder((type, payload) => {
+    client.inBytes += 6 + payload.length;
     const msg = { type, payload: Buffer.from(payload) };
     if (type === M.ROLES) return client.roles.push(msg.payload.readUInt32LE(0));
     if (type === M.WORLD_INFO) return client.worldInfo.push(msg.payload);
@@ -32,7 +34,11 @@ function connect(port) {
     w ? w(msg) : queue.push(msg);
   }));
   client.next = () => new Promise((r) => (queue.length ? r(queue.shift()) : waiters.push(r)));
-  client.send = (type, payload) => socket.write(encode(type, payload));
+  client.send = (type, payload) => {
+    const frame = encode(type, payload);
+    client.outBytes += frame.length;
+    socket.write(frame);
+  };
   return new Promise((r) => socket.on('connect', () => r(client)));
 }
 
@@ -1119,6 +1125,54 @@ test('saves: the master saves when asked; a player coming in gets the last save 
     master.socket.destroy();
     late.socket.destroy();
   } finally {
+    server.close();
+  }
+});
+
+test('saves: a game saying what its save has (bytes handled and sent) gets just those changes out of the journal', async () => {
+  const server = await startServer(options()); // the 60 s overlap would keep them all
+  const { port } = server.address();
+  const games = [];
+  try {
+    const master = await player(port, 'master');
+    games.push(master);
+    await uploadSave(master, [Buffer.from('w1'), Buffer.from('l1')], 0, '', 'new', 'master');
+    await roundTrip(master);
+    master.send(M.ACTOR_STATE, actorState('l01_escape', 0, 0, 0, 0));
+    const other = await player(port, 'other');
+    games.push(other);
+    const otherId = 2;
+    await drain(master);
+
+    // in the save: a change from another player the master had handled, and one of the master's own
+    other.send(M.ITEM_PARENT, Buffer.from('in save'));
+    await drain(other);
+    master.send(M.ENTITY_DEATH, Buffer.from('death in save'));
+    await drain(master);
+    const marks = Buffer.alloc(8);
+    marks.writeUInt32LE(master.inBytes, 0);
+    marks.writeUInt32LE(master.outBytes, 4);
+    // made after the save
+    other.send(M.ITEM_PARENT, Buffer.from('after'));
+    await drain(other);
+    master.send(M.ENTITY_DEATH, Buffer.from('death after'));
+    await drain(master);
+
+    master.send(M.WORLD_UPLOAD, Buffer.concat([uploadMeta([Buffer.from('w2'), Buffer.from('l2')], 1, '', 'exit', 'master'), marks]));
+    [Buffer.from('w2'), Buffer.from('l2')].forEach((data, file) => chunks(data, file).forEach((ch) => master.send(M.WORLD_CHUNK, ch)));
+    master.send(M.WORLD_DONE);
+    await drain(master);
+
+    const joiner = await player(port, 'joiner');
+    games.push(joiner);
+    joiner.send(M.WORLD_REQUEST);
+    const journal = [];
+    for (let msg = await joiner.next(); msg.type !== M.WORLD_DONE; msg = await joiner.next())
+      if (msg.type === M.JOURNAL) journal.push(msg.payload);
+    assert.deepEqual(journal, [Buffer.concat([u16le(M.ITEM_PARENT), u32le(otherId), Buffer.from('after')]),
+      Buffer.concat([u16le(M.ENTITY_DEATH), Buffer.from('death after')])]);
+  } finally {
+    for (const c of games) c.socket.destroy();
     server.close();
   }
 });
