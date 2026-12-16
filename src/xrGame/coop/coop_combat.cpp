@@ -38,7 +38,7 @@ namespace coop
 {
 	static LPCSTR PROXY_SECTION = "coop_proxy"; // gamedata/configs/mod_system_coop.ltx
 	static const u32 SPAWN_RETRY_MS = 3000;
-	static const u16 NO_OBJECT = u16(-1);
+	static const xr_object_id NO_OBJECT = OBJECT_ID_NONE;
 	static const u16 NO_MOTION = u16(-1);
 	static const float SNAP_DISTANCE = 5.f;
 	static const float FOLLOW_RATE = 12.f;
@@ -53,7 +53,7 @@ namespace coop
 
 	struct SProxy
 	{
-		u16 object = NO_OBJECT;
+		xr_object_id object = NO_OBJECT;
 		u32 spawned = 0;
 		shared_str community;
 		bool placed = false;
@@ -66,15 +66,15 @@ namespace coop
 
 	struct SActorHit
 	{
-		u16 key;           // its grudge key, taken before a death takes it out of its squad
+		xr_object_id key;  // its grudge key, taken before a death takes it out of its squad
 		bool was_hostile;
 		bool accidental;   // in a shared fight, as vanilla's danger scheme has it
 	};
 
 	static xr_map<u32, SProxy> g_proxies; // peer id -> its stand-in here
 	static u32 g_last_orphan_check = 0;
-	static xr_set<std::pair<u16, u32>> g_grudges; // (squad id, or a squadless NPC's own; peer id)
-	static xr_map<u16, SActorHit> g_actor_hits;   // NPC id: our actor hit it lately
+	static xr_set<std::pair<xr_object_id, u32>> g_grudges; // (squad id, or a squadless NPC's own; peer id)
+	static xr_map<xr_object_id, SActorHit> g_actor_hits;   // NPC id: our actor hit it lately
 
 	// _G.<name>(args...) when Lua has it
 	template <typename... Args>
@@ -90,7 +90,7 @@ namespace coop
 		return object && !xr_strcmp(object->cNameSect(), PROXY_SECTION);
 	}
 
-	static u32 peer_of_proxy(u16 object)
+	static u32 peer_of_proxy(xr_object_id object)
 	{
 		for (const auto& [peer, proxy] : g_proxies)
 			if (proxy.object == object)
@@ -98,7 +98,7 @@ namespace coop
 		return u32(-1);
 	}
 
-	u32 peer_of_stand_in(u16 object)
+	u32 peer_of_stand_in(xr_object_id object)
 	{
 		const u32 peer = peer_of_proxy(object);
 		return peer == u32(-1) ? 0 : peer;
@@ -113,7 +113,7 @@ namespace coop
 		return true;
 	}
 
-	u16 stand_in_of(u32 peer)
+	xr_object_id stand_in_of(u32 peer)
 	{
 		auto it = g_proxies.find(peer);
 		return it != g_proxies.end() && it->second.object != NO_OBJECT ? it->second.object : 0;
@@ -149,7 +149,7 @@ namespace coop
 		Msg("[coop] stand-in for '%s' spawned", peer.name.c_str());
 	}
 
-	static u16 find_proxy_object(u32 peer)
+	static xr_object_id find_proxy_object(u32 peer)
 	{
 		string64 name;
 		proxy_name(peer, name);
@@ -202,7 +202,7 @@ namespace coop
 	// Grudges
 
 	// who holds one: the squad, as an actor's attack sets the whole group against him
-	static u16 grudge_key(u16 npc)
+	static xr_object_id grudge_key(xr_object_id npc)
 	{
 		const CSE_ALifeMonsterAbstract* monster = ai().get_alife() ?
 			smart_cast<const CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(npc, true)) : nullptr;
@@ -211,7 +211,7 @@ namespace coop
 
 	// f(id) for each member of a squad, or the one NPC
 	template <typename F>
-	static void for_members(u16 key, F f)
+	static void for_members(xr_object_id key, F f)
 	{
 		CSE_ALifeOnlineOfflineGroup* squad = ai().get_alife() ?
 			smart_cast<CSE_ALifeOnlineOfflineGroup*>(ai().alife().objects().object(key, true)) : nullptr;
@@ -221,7 +221,7 @@ namespace coop
 			f(member.first);
 	}
 
-	static void add_grudge(u16 key, u32 peer, bool ours)
+	static void add_grudge(xr_object_id key, u32 peer, bool ours)
 	{
 		if (!g_grudges.insert({key, peer}).second)
 			return;
@@ -246,17 +246,17 @@ namespace coop
 
 	// The squads that stand up for a stalker who was hit: the others of its faction in its camp (the smart
 	// terrain it belongs to) and, within the rules' witness_radius, those near it.
-	static void stand_up_for(u16 npc, xr_set<u16>& squads)
+	static void stand_up_for(xr_object_id npc, xr_set<xr_object_id>& squads)
 	{
 		CAI_Stalker* victim = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(npc));
 		if (!victim || !ai().get_alife())
 			return;
-		auto camp_of = [](u16 id)
+		auto camp_of = [](xr_object_id id)
 		{
 			const CSE_ALifeMonsterAbstract* se = smart_cast<const CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(id, true));
 			return se ? se->m_smart_terrain_id : NO_OBJECT;
 		};
-		const u16 camp = camp_of(npc);
+		const xr_object_id camp = camp_of(npc);
 		const float radius = world_rule("witness_radius", 100.f);
 		const int faction = victim->CharacterInfo().Community().index();
 		for (u32 i = 0, n = Level().Objects.o_count(); i < n; ++i)
@@ -274,13 +274,13 @@ namespace coop
 	// A squad turns on the player who hit one of it, and on the player's group, and so do the squads that
 	// stand up for it. A squad that wasn't hostile tells the stalker network who it was, unless nobody of it
 	// lives to (coop_sync.script).
-	static void turn_on(u16 npc, u16 key, u32 peer, bool was_hostile)
+	static void turn_on(xr_object_id npc, xr_object_id key, u32 peer, bool was_hostile)
 	{
 		const bool fresh = !g_grudges.count({key, peer});
-		xr_set<u16> squads;
+		xr_set<xr_object_id> squads;
 		squads.insert(key);
 		stand_up_for(npc, squads);
-		for (u16 squad : squads)
+		for (xr_object_id squad : squads)
 		{
 			add_grudge(squad, peer, true);
 			for (const auto& [id, other] : peers())
@@ -298,10 +298,10 @@ namespace coop
 	}
 
 	// what vanilla's hit by our own actor left (RELATION_REGISTRY::Action, xr_combat_ignore) goes too
-	static void calm(u16 key)
+	static void calm(xr_object_id key)
 	{
-		const u16 actor = g_actor ? g_actor->ID() : 0;
-		for_members(key, [actor](u16 npc)
+		const xr_object_id actor = g_actor ? g_actor->ID() : 0;
+		for_members(key, [actor](xr_object_id npc)
 		{
 			if (RELATION_REGISTRY().GetGoodwill(npc, actor) < 0)
 				RELATION_REGISTRY().SetGoodwill(npc, actor, 0);
@@ -313,7 +313,7 @@ namespace coop
 	// well. The faction's goodwill stays as the attack left it.
 	static void settle_with(u32 peer)
 	{
-		xr_set<u16> squads;
+		xr_set<xr_object_id> squads;
 		for (const auto& [key, against] : g_grudges)
 			if (against == peer)
 				squads.insert(key);
@@ -347,7 +347,7 @@ namespace coop
 
 	// Lua (coop_relations.script): the world's grudges are kept by the server as facts and put on here by the
 	// player's name, in every game, after every load; taken off as they are forgiven. False: no such player here now
-	bool set_grudge(u16 key, LPCSTR name, bool on)
+	bool set_grudge(xr_object_id key, LPCSTR name, bool on)
 	{
 		u32 peer = u32(-1);
 		if (my_name() == name)
@@ -365,7 +365,7 @@ namespace coop
 		return true;
 	}
 
-	bool has_grudge_id(u16 npc, u16 other)
+	bool has_grudge_id(xr_object_id npc, xr_object_id other)
 	{
 		if (g_grudges.empty())
 			return false;
@@ -613,7 +613,7 @@ namespace coop
 		const u32 target = P.r_u32();
 		if (kind == eGrudge)
 		{
-			add_grudge(u16(target), P.r_u32(), false);
+			add_grudge(target, P.r_u32(), false);
 			return;
 		}
 		if (kind == eFallen)
@@ -635,7 +635,7 @@ namespace coop
 		{
 			if (!is_authority(Level().name()))
 				return;
-			if (CHelicopter* heli = smart_cast<CHelicopter*>(Level().Objects.net_Find(u16(target))))
+			if (CHelicopter* heli = smart_cast<CHelicopter*>(Level().Objects.net_Find(target)))
 			{
 				// a helicopter our game flies, hit by that player in theirs: it takes it from the player's stand-in, so
 				// it turns on that player (coop_heli.script)
@@ -653,7 +653,7 @@ namespace coop
 				Msg("[coop] peer %u hit %s (%.2f) through its stand-in", sender, *heli->cName(), hit.damage());
 				return;
 			}
-			CEntityAlive* npc = smart_cast<CEntityAlive*>(Level().Objects.net_Find(u16(target)));
+			CEntityAlive* npc = smart_cast<CEntityAlive*>(Level().Objects.net_Find(target));
 			CGameObject* proxy = proxy_of_peer(sender);
 			if (!npc || !npc->g_Alive() || !proxy)
 			{
@@ -700,7 +700,7 @@ namespace coop
 		const CObject* shooter = weapon.H_Parent();
 		if (!shooter || !is_connected() || !g_pGameLevel)
 			return;
-		u16 npc = NO_OBJECT; // our player's
+		xr_object_id npc = NO_OBJECT; // our player's
 		if (shooter != g_actor)
 		{
 			if (!smart_cast<const CAI_Stalker*>(shooter) || is_proxy(shooter) || !is_authority(Level().name()))
@@ -710,7 +710,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eBullets);
-		P.w_u16(npc);
+		P.w_u32(npc);
 		P.w_stringZ(weapon.cNameSect());
 		P.w_stringZ(cartridge.m_ammoSect);
 		P.w(&cartridge.param_s, sizeof(cartridge.param_s)); // the same build everywhere
@@ -732,9 +732,9 @@ namespace coop
 		shared_str ammo;
 		u32 time;
 	};
-	static xr_map<u16, SLastShot> g_last_shots;
+	static xr_map<xr_object_id, SLastShot> g_last_shots;
 
-	bool last_shot(u16 shooter, shared_str& weapon, shared_str& ammo, u32& age)
+	bool last_shot(xr_object_id shooter, shared_str& weapon, shared_str& ammo, u32& age)
 	{
 		auto it = g_last_shots.find(shooter);
 		if (it == g_last_shots.end())
@@ -747,7 +747,7 @@ namespace coop
 
 	void play_bullets(u32 sender, NET_Packet& P)
 	{
-		const u16 npc = P.r_u16();
+		const xr_object_id npc = P.r_u32();
 		shared_str weapon, ammo;
 		P.r_stringZ(weapon);
 		P.r_stringZ(ammo);
@@ -768,7 +768,7 @@ namespace coop
 		LPCSTR section = *weapon;
 
 		// the shooter here, whom its own bullets pass
-		u16 shooter = NO_OBJECT, weapon_id = NO_OBJECT;
+		xr_object_id shooter = NO_OBJECT, weapon_id = NO_OBJECT;
 		if (npc == NO_OBJECT)
 		{
 			auto peer = peers().find(sender);

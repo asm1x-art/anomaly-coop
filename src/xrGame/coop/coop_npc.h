@@ -36,7 +36,7 @@ namespace coop
 	void place_puppet_capsule(CCustomMonster* npc, const Fvector& position);
 
 	void on_npc_shot(const CWeapon& weapon);       // weapon hook, the authority's side
-	void play_npc_shot(u16 npc_id);                // a puppet's weapon shows it
+	void play_npc_shot(xr_object_id npc_id);                // a puppet's weapon shows it
 	// CCharacterPhysicsSupport::in_Hit played a hit motion (the authority's side); a puppet plays it too
 	void on_hit_motion(CEntityAlive& npc, const Fvector& dir, const Fvector& bone_position, u16 bone);
 	void play_npc_hit(NET_Packet& P);              // M_ACTOR_ACTION eNpcHit
@@ -57,15 +57,15 @@ namespace coop
 	// game has online (its members in that level's M_NPC_STATES) the host leaves be, and takes on from where it was
 	// last seen once it is gone from the stream.
 	bool moves_offline_squad(const CSE_ALifeDynamicObject* squad); // CSE_ALifeOnlineOfflineGroup::update
-	bool squad_online_elsewhere(u16 squad_id); // the host: a player's game has it online
+	bool squad_online_elsewhere(xr_object_id squad_id); // the host: a player's game has it online
 	// Lua (coop_squads.script): an offline creature's health as the host has it (it takes it from the players'
 	// streams); not the host's own, not online here, not dead. True when taken
-	bool set_offline_health(u16 id, float health);
+	bool set_offline_health(xr_object_id id, float health);
 	void update_host_squads(); // per frame
 
 	// Crows: the level's authority sends where its crows fly (coop_crows.script); Lua here keeps it per crow
-	void follow_crow(u16 id, const Fvector& position, const Fvector& direction);
+	void follow_crow(xr_object_id id, const Fvector& position, const Fvector& direction);
 	// CAI_Crow's flight, per frame: true with where it is and its heading/pitch/bank when it follows the authority's
 	// (not ours, news fresh), false: its own flight
-	bool drive_crow(u16 id, float dt, Fvector& position, Fvector& hpb);
+	bool drive_crow(xr_object_id id, float dt, Fvector& position, Fvector& hpb);
 }

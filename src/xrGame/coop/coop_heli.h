@@ -39,7 +39,7 @@ namespace coop
 	// the others'
 	void read_heli_states(NET_Packet& P);           // the tail of M_NPC_STATES
 	void play_heli_shot(u32 sender, NET_Packet& P);  // M_ACTOR_ACTION eHeliShot
-	void play_heli_break(u32 sender, NET_Packet& P); // eHeliBreak: u16 id, vec3 where it broke
+	void play_heli_break(u32 sender, NET_Packet& P); // eHeliBreak: u32 id, vec3 where it broke
 	// the authority's blew up there (eExplosion): the puppet's breaks the same, from that place
 	void on_heli_exploded(CHelicopter& heli, const Fvector& position);
 

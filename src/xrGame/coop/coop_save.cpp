@@ -77,16 +77,16 @@ namespace coop
 	static bool g_has_record = false;
 	static SCharacter g_record;
 	static u32 g_last_record = 0;
-	static xr_vector<u16> g_starter_kit;  // spawned while loading, shared once the level runs
+	static xr_vector<xr_object_id> g_starter_kit;  // spawned while loading, shared once the level runs
 	static bool g_kit_due = false;       // no shadow of ours in the save: a starter kit if the journal brings nothing of ours
 	// A character made on the new game screen starts with nothing but the screen's loadout (Lua). What an earlier
 	// attempt of the same name left - its things in the journal, in its shadow in the world's save: a first join that
 	// crashed before the server kept the character - goes away while loading, and to the others once the level runs.
 	static bool g_new_character = false;   // join_world asked for it: the next world load is its first
-	static xr_vector<std::pair<u16, shared_str>> g_stale; // id, section: released here, the others' release waits
+	static xr_vector<std::pair<xr_object_id, shared_str>> g_stale; // id, section: released here, the others' release waits
 	static xr_vector<u8> g_things; // the things of the save our character went back to, coming with the world
-	static xr_vector<u16> g_made_again; // of those, the ones made again: for the others once the level runs
-	static xr_vector<u16> g_returned;   // things taken since that save, gone back where they were taken from
+	static xr_vector<xr_object_id> g_made_again; // of those, the ones made again: for the others once the level runs
+	static xr_vector<xr_object_id> g_returned;   // things taken since that save, gone back where they were taken from
 	static bool g_choice_due = false;   // the player chooses a save before the world comes (M_SAVE_CHOICE)
 	static bool g_choice_waiting = false; // ... once the main menu is up: its window needs a dialog holder
 	static xr_string g_choice;          // the saves to choose from, as _G.coop_on_saves has them
@@ -495,7 +495,7 @@ namespace coop
 		CMemoryWriter list;
 		if (CSE_ALifeDynamicObject* shadow = ai().alife().objects().object(find_shadow_of(name), true))
 		{
-			for (u16 child : shadow->children)
+			for (xr_object_id child : shadow->children)
 			{
 				CSE_ALifeDynamicObject* object = ai().alife().objects().object(child, true);
 				if (!object || !smart_cast<CSE_ALifeInventoryItem*>(object))
@@ -896,15 +896,15 @@ namespace coop
 		for (const auto& [id, section] : g_stale)
 			send_release(id, section.c_str());
 		g_stale.clear();
-		for (u16 id : g_starter_kit)
+		for (xr_object_id id : g_starter_kit)
 			if (CSE_ALifeDynamicObject* item = ai().alife().objects().object(id, true))
 				share_object(item);
 		g_starter_kit.clear();
-		for (u16 id : g_made_again)
+		for (xr_object_id id : g_made_again)
 			if (CSE_ALifeDynamicObject* item = ai().alife().objects().object(id, true))
 				share_object(item);
 		g_made_again.clear();
-		for (u16 id : g_returned)
+		for (xr_object_id id : g_returned)
 			send_item_place(id);
 		g_returned.clear();
 		if (g_send_states)
@@ -1067,8 +1067,8 @@ namespace coop
 	// all of from's inventory goes to to, offline
 	static void move_inventory(CSE_ALifeDynamicObject* from, CSE_ALifeDynamicObject* to)
 	{
-		const xr_vector<u16> children = from->children;
-		for (u16 id : children)
+		const xr_vector<xr_object_id> children = from->children;
+		for (xr_object_id id : children)
 		{
 			CSE_ALifeInventoryItem* item = smart_cast<CSE_ALifeInventoryItem*>(ai().alife().objects().object(id, true));
 			if (!item)
@@ -1106,8 +1106,8 @@ namespace coop
 		CSE_ALifeCreatureActor* actor = ai().alife().graph().actor();
 		if (!actor || is_host())
 			return;
-		const xr_vector<u16> children = actor->children;
-		for (u16 id : children)
+		const xr_vector<xr_object_id> children = actor->children;
+		for (xr_object_id id : children)
 		{
 			CSE_ALifeDynamicObject* item = ai().alife().objects().object(id, true);
 			if (!item)

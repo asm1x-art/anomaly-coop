@@ -31,7 +31,7 @@ namespace coop
 	static const u32 LOST_MS = 1500;        // nothing heard of another game's flying thing this long: gone
 	static const float FOLLOW_RATE = 25.f;
 	static const float EFFECTOR_RADIUS = 30.f; // CExplosive's camera shake
-	static const u16 NO_OBJECT = u16(-1);
+	static const xr_object_id NO_OBJECT = OBJECT_ID_NONE;
 
 	// another game's grenade or rocket in flight: its model where that game has it
 	class CFlying : public IRenderable, public ISpatial
@@ -131,9 +131,9 @@ namespace coop
 		float until;
 	};
 
-	static xr_map<u16, u32> g_flying;                          // ours in flight: id -> when it was launched
+	static xr_map<xr_object_id, u32> g_flying;                          // ours in flight: id -> when it was launched
 	static u32 g_last_stream = 0;
-	static xr_map<std::pair<u32, u16>, CFlying*> g_projectiles; // theirs: (sender, its object id) -> model
+	static xr_map<std::pair<u32, xr_object_id>, CFlying*> g_projectiles; // theirs: (sender, its object id) -> model
 	static xr_vector<SFlash> g_flashes;
 	static xr_map<shared_str, HUD_SOUND_COLLECTION_LAYERED*> g_explode_sounds;
 	static CWalmarkManager* g_wallmarks = nullptr;
@@ -158,7 +158,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eExplosion);
-		P.w_u16(explosive.ID());
+		P.w_u32(explosive.ID());
 		P.w_stringZ(explosive.cNameSect());
 		P.w_vec3(position);
 		P.w_vec3(direction);
@@ -174,7 +174,7 @@ namespace coop
 
 	void play_projectile(u32 sender, NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
 		Fvector position;
@@ -286,7 +286,7 @@ namespace coop
 
 	void play_explosion(u32 sender, NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
 		Fvector position, direction;
@@ -360,7 +360,7 @@ namespace coop
 			NET_Packet P;
 			P.w_begin(M_ACTOR_ACTION);
 			P.w_u8(eProjectile);
-			P.w_u16(object->ID());
+			P.w_u32(object->ID());
 			P.w_stringZ(object->cNameSect());
 			P.w_vec3(object->Position());
 			P.w_float(rotation.x);

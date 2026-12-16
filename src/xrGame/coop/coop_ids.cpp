@@ -9,6 +9,7 @@
 namespace coop
 {
 	static const u16 NO_BLOCK = u16(-1);
+	static const xr_object_id NO_ID = OBJECT_ID_NONE;
 	static const u32 WAIT_MS = 2000; // for the first block, see acquire_first_block
 	// A block hands out the id freed longest ago, so one nearly used up hands out ids freed moments ago, while their
 	// objects may still be on their way out of the client: an update of the old object is then read as the new one's
@@ -75,15 +76,21 @@ namespace coop
 	static u32 free_in_world(const xrServer& server)
 	{
 		u32 count = 0;
-		for (u32 block = 0; block < xrServer::id_block_count(); ++block)
+		for (u32 block = 0; block < server.id_block_count(); ++block)
 			count += server.free_ids_in_block(block);
 		return count;
 	}
 
-	// ids 0..65534: a world whose objects take them all can't make another one
+	// ids in the blocks new ids come from ([object_ids] limit; 65535 is never handed out): a world whose objects
+	// take them all can't make another one
+	static u32 ids_in_world(const xrServer& server)
+	{
+		return server.id_block_count() * xrServer::id_block_size() - 1;
+	}
+
 	static void log_id_usage(const xrServer& server, LPCSTR when)
 	{
-		const u32 all = xrServer::id_block_count() * 256 - 1;
+		const u32 all = ids_in_world(server);
 		const u32 taken = all - _min(all, free_in_world(server));
 		const bool warn = taken * 100 >= all * settings().usage_warn_percent;
 		Msg("%s[coop] ids: %u of %u taken in the world (%.1f%%), %u block(s) leased to us with %u free (%s)",
@@ -95,7 +102,8 @@ namespace coop
 		// our view of free ids per block lets the server pick a block that is actually usable
 		NET_Packet P;
 		P.w_begin(M_ID_BLOCK_REQUEST);
-		for (u32 block = 0; block < xrServer::id_block_count(); ++block)
+		P.w_u16(u16(server.id_block_count()));
+		for (u32 block = 0; block < server.id_block_count(); ++block)
 			P.w_u16(server.free_ids_in_block(block));
 		send(P);
 		g_request_pending = true;
@@ -125,30 +133,30 @@ namespace coop
 	// An id whose object the client hasn't destroyed yet (a bolt of an NPC gone offline this frame): a new object
 	// with it fails to spawn ("Object with ID already exists"), and a stand-in failing so corrupted the heap. Such
 	// ids go back to the end of the block's line.
-	static u16 take_from_block(xrServer& server, u16 block)
+	static xr_object_id take_from_block(xrServer& server, u16 block)
 	{
 		for (u32 tries = server.free_ids_in_block(block); tries; --tries)
 		{
-			const u16 id = server.PerformIDgenFromBlock(block);
-			if (id == NO_BLOCK || !g_pGameLevel || !Level().Objects.net_Find(id))
+			const xr_object_id id = server.PerformIDgenFromBlock(block);
+			if (id == NO_ID || !g_pGameLevel || !Level().Objects.net_Find(id))
 				return id;
 			server.FreeID(id, Device.TimerAsync());
 		}
-		return NO_BLOCK;
+		return NO_ID;
 	}
 
-	static u16 take_from_blocks(xrServer& server)
+	static xr_object_id take_from_blocks(xrServer& server)
 	{
 		for (u32 min_free : {REUSE_MIN_FREE, 1u})
 			for (u16 block : g_blocks)
 			{
 				if (server.free_ids_in_block(block) < min_free)
 					continue;
-				const u16 id = take_from_block(server, block);
-				if (id != NO_BLOCK)
+				const xr_object_id id = take_from_block(server, block);
+				if (id != NO_ID)
 					return id;
 			}
-		return NO_BLOCK;
+		return NO_ID;
 	}
 
 	// A burst (a new character's game re-making ~2000 world items in one frame) uses our blocks up before the
@@ -166,23 +174,23 @@ namespace coop
 		}
 	}
 
-	u16 allocate_id(xrServer& server)
+	xr_object_id allocate_id(xrServer& server)
 	{
 		// a new game that is yet to become the world on an empty server makes its objects as usual
 		if (!is_link_up() || !runs_shared_world())
-			return NO_BLOCK;
+			return NO_ID;
 
 		if (g_blocks.empty() && !g_gave_up_waiting && !g_server_exhausted)
 			acquire_first_block(server);
 
-		u16 id = take_from_blocks(server);
-		if (id == NO_BLOCK && !g_blocks.empty() && !g_gave_up_waiting && !g_server_exhausted && is_connected())
+		xr_object_id id = take_from_blocks(server);
+		if (id == NO_ID && !g_blocks.empty() && !g_gave_up_waiting && !g_server_exhausted && is_connected())
 		{
 			wait_for_block(server);
 			id = take_from_blocks(server);
 		}
 
-		if (id != NO_BLOCK)
+		if (id != NO_ID)
 		{
 			if (!g_first_logged)
 			{
@@ -199,7 +207,7 @@ namespace coop
 		// the object still gets created, but another client may reuse this id for something else
 		if (++g_fallbacks <= 10)
 			Msg("! [coop] no free ids in leased blocks, new id #%u comes from the local generator", g_fallbacks);
-		return NO_BLOCK;
+		return NO_ID;
 	}
 
 	void on_id_block_granted(NET_Packet& P)
@@ -277,7 +285,7 @@ namespace coop
 		}
 
 		Msg("[coop]   id blocks: %u leased, %u free ids in them; world: %u of %u ids free; %u ids from local generator",
-		    g_blocks.size(), free_in_owned_blocks(*server), free_in_world(*server), xrServer::id_block_count() * 256 - 1,
+		    g_blocks.size(), free_in_owned_blocks(*server), free_in_world(*server), ids_in_world(*server),
 		    g_fallbacks);
 	}
 }
