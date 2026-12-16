@@ -414,7 +414,9 @@ def cl_flags(p, meta, opts):
     for fi in split_list(meta.get("ForcedIncludeFiles", "")):
         f.append("/FI" + (norm(p.dir, fi) if ("/" in fi or "\\" in fi) else fi))
 
-    eh = meta.get("ExceptionHandling", "Sync")
+    eh = meta.get("ExceptionHandling", "Sync").strip()
+    if eh == "":  # an empty <ExceptionHandling /> in a configuration means no /EH flag, as false
+        eh = "false"
     # ExceptionHandling=false: MSVC still compiles try/throw (warning C4530) and leaves _CPPUNWIND
     # undefined (xrCore.h insists on that in release). clang refuses try/throw with exceptions off,
     # so such projects get /EHsc with _CPPUNWIND undefined again (destructors also run on unwind).
@@ -522,6 +524,9 @@ def main():
     ap.add_argument("--xwin", default="/opt/xwin")
     ap.add_argument("--llvm", default="", help="LLVM bin dir (default: newest /usr/lib/llvm-*/bin)")
     ap.add_argument("--no-pch", action="store_true", help="compile without precompiled headers")
+    ap.add_argument("--pch-shadow", action="store_true",
+                    help="a /Yu source whose stdafx.h is another project's header gets the creator's PCH, as with MSVC "
+                         "(the level compilers need it; the engine builds such files without PCH)")
     ap.add_argument("--lto", action="store_true", help="honour WholeProgramOptimization with ThinLTO (slow link)")
     ap.add_argument("--pdb", action="store_true", help="emit debug info and a PDB")
     ap.add_argument("--optimize", choices=["project", "none"], default="project",
@@ -575,6 +580,8 @@ def main():
     base_cflags = ["--target=x86_64-pc-windows-msvc", "-fms-compatibility-version=19.44", "/nologo",
                    "-fms-compatibility", "-fms-extensions"]
     base_cflags += ["/imsvc" + d for d in sys_inc]
+    # headers older MSVC had and xwin's does not (typeinfo.h): searched after the real system headers
+    base_cflags.append("/imsvc" + os.path.join(HERE, "shim", "include"))
     base_cflags += CLANG_COMPAT
     if opts.only_warning:
         base_cflags.append("-Wno-everything")
@@ -591,6 +598,7 @@ def main():
     n.append("rule pch\n  command = $cc $cbase $flags /showIncludes /c $in /Fo$obj\n  deps = msvc\n  description = PCH $out\n\n")
     n.append("rule ar\n  command = rm -f $out && $lib /nologo /out:$out @$out.rsp\n  rspfile = $out.rsp\n  rspfile_content = $rsp\n  description = LIB $out\n\n")
     n.append("rule link\n  command = $link /nologo $ldflags /out:$out @$out.rsp\n  rspfile = $out.rsp\n  rspfile_content = $rsp\n  description = LINK $out\n\n")
+    n.append("rule copy\n  command = cp $in $out\n  description = COPY $out\n\n")
     n.append("rule rc\n  command = $rc /nologo $rcflags /FO $out $in\n  description = RC $out\n\n")
     n.append("rule luajit_gen\n  command = bash " + q(os.path.join(HERE, "luajit_gen.sh")) + " $srcdir $gendir\n  description = LuaJIT buildvm\n  restat = 1\n\n")
     n.append(f"rule regen\n  command = python3 {q(os.path.abspath(__file__))} " + " ".join(q(a) for a in sys.argv[1:]) + "\n  generator = 1\n  description = regenerate build.ninja\n\n")
@@ -668,11 +676,22 @@ def main():
                     cinc, cmeta = pch_creators[hdr.lower()]
                     want = resolve_include(cinc, hdr, [x[2:] for x in cl_flags(p, cmeta, opts) if x.startswith("/I")])
                     got = resolve_include(inc, hdr, [x[2:] for x in fl if x.startswith("/I")])
+                    src = inc
+                    if opts.pch_shadow and got and want and not os.path.samefile(got, want):
+                        # the include finds another project's header of that name next to the source
+                        # (xrLC compiles ../../xrEngine/xrLoadSurface.cpp, whose "stdafx.h" is xrEngine's):
+                        # compile a copy from outside that directory, so it reaches the creator's
+                        # header through /I as MSVC's PCH did, and the source's own dir comes after it
+                        src = os.path.join(gen, "pch_shadow", pname, rel)
+                        n.append(f"build {ninja_escape(src)}: copy {ninja_escape(inc)}\n")
+                        fl = ["/I" + os.path.dirname(want)] + fl + ["/I" + os.path.dirname(inc)]
+                        got = want
                     if got and want and os.path.samefile(got, want):
                         fl += [f"/Yu{hdr}", f"/Fp{pf[0]}"]
                         implicit.append(pf[0])
                     elif not got:
                         fl.append("/I" + os.path.dirname(want or cinc))
+                    inc = src
             n.append(f"build {ninja_escape(obj)}: cc {ninja_escape(inc)}"
                      + (" | " + " ".join(ninja_escape(x) for x in implicit) if implicit else "") + "\n"
                      f"  flags = {' '.join(q(x) for x in fl)}\n")
@@ -714,11 +733,17 @@ def main():
         else:
             exe_projects.append((p, objs, res))
 
+    # a DLL's import library (MSBuild: $(OutDir)$(TargetName).lib) is what projects referencing it link
+    for p, _, _ in exe_projects:
+        if p.prop("ConfigurationType") == "DynamicLibrary":
+            lib_outputs[p.guid] = os.path.join(out, "lib", p.prop("TargetName") + ".lib")
+
     for p, objs, res in exe_projects:
         pname = p.slnname
         ctype = p.prop("ConfigurationType")
         link = p.itemdefs.get("link", {})
-        # every static library reachable through project references
+        # every static library reachable through project references; a referenced DLL gives its import
+        # library and ends the walk there (its own libraries are linked into the DLL)
         seen, order, stack = set(), [], list(refs(p))
         while stack:
             r = stack.pop(0)
@@ -726,7 +751,8 @@ def main():
                 continue
             seen.add(r.guid)
             order.append(r)
-            stack.extend(refs(r))
+            if r.prop("ConfigurationType") != "DynamicLibrary":
+                stack.extend(refs(r))
         libs = [lib_outputs[r.guid] for r in order if r.guid in lib_outputs]
         # libraries the .sln only orders before this project (linked by name through #pragma comment
         # or AdditionalDependencies): implicit inputs, so a clean build has them before the link
@@ -790,8 +816,11 @@ def main():
             deps.append("delayimp.lib")
         if link.get("ModuleDefinitionFile"):
             ld.append("/def:" + norm(p.dir, link["ModuleDefinitionFile"]))
+        implib = []
         if ctype == "DynamicLibrary":
             ld.append("/dll")
+            implib = [lib_outputs[p.guid]]
+            ld.append("/implib:" + implib[0])
         ld.append("/debug" if opts.pdb else "/debug:none")
         man = [norm(p.dir, m) for m in split_list(p.itemdefs.get("manifest", {}).get("AdditionalManifestFiles", ""))]
         if man:
@@ -806,7 +835,8 @@ def main():
         ext = ".dll" if ctype == "DynamicLibrary" else ".exe"
         target = os.path.join(out, "bin", p.prop("TargetName") + ext)
         ld.append("/map:" + target + ".map")  # function addresses for crash traces (no PDB without --pdb)
-        n.append(f"build {ninja_escape(target)}: link {' '.join(ninja_escape(x) for x in objs + res)} | "
+        n.append(f"build {ninja_escape(target)}{''.join(' | ' + ninja_escape(x) for x in implib)}: link "
+                 f"{' '.join(ninja_escape(x) for x in objs + res)} | "
                  f"{' '.join(ninja_escape(x) for x in libs + after)}\n"
                  f"  ldflags = {' '.join(q(x) for x in ld)}\n"
                  f"  rsp = {rsp(objs + res + libs + list(dict.fromkeys(deps)))}\n")
