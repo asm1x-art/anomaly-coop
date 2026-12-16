@@ -843,8 +843,10 @@ namespace coop
 	static void try_pending_upload()
 	{
 		const LPCSTR name = g_pending_upload.c_str();
+		// the .scoc is written by Anomaly's before-save hook, a moment before the .scop is closed: in whole seconds it may
+		// be one older (stand 2026-12-16: .scoc 02.905, .scop 03.016, and the world wasn't uploaded)
 		const __time64_t scop = written(name, WORLD_EXT[0]);
-		if (scop && written(name, WORLD_EXT[1]) >= scop)
+		if (scop && written(name, WORLD_EXT[1]) + 1 >= scop)
 		{
 			upload(name);
 			g_pending_upload.clear();

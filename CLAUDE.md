@@ -41,6 +41,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - During level teardown the actor's whole inventory is detached: guard on `g_pGameLevel->bReady`.
 - `Actor()` goes through `Level().game`, which is null while loading: use `g_actor`.
 - Anomaly writes `.scoc` after the engine save hook.
+- The `.scoc` is closed before the `.scop` (stand: .scoc 02.905, .scop 03.016): with whole-second mtimes it can be a second older; `try_pending_upload` allows that second, else about one autosave in ten was not uploaded.
 - `-load` only works in a running game; use `start server(<save>/single/alife/load) client(localhost)`, with `main_menu off` first when in the menu.
 - Players may stand off the AI grid: `level_graph().vertex_id()` is invalid then; use `vertex(u32(-1), pos)` (nearest, O(N)).
 - Never call `getFS():file_list_open_ex` on a recursive path (`$game_data$`, `$game_meshes$`, `$game_shaders$`, `$game_textures$`...): it rescans and drops all loose subfolders from the FS. `fs:exist` is safe.
