@@ -49,6 +49,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - STATE data keeps ids as u16 low words in the old place (scripts like utils_stpk parse STATE by offset); write/read ids there with `w_state_id`/`r_state_id` (object_id_state.h), which append the high words after the STATE fields.
 - `[object_ids] limit` (mod_system_coop.ltx) is the id range new objects get; many scripts loop `for id = 1, 65534`: replace them with `alife():max_id()` before raising it.
 - axr_main `intercepts` is mirrored by the engine (`xr_callbacks`, task 7): any new code that adds/removes listeners or changes their priority must call `native.changed(name)` (new callbacks: `native.bind`), or the native dispatcher keeps the old list.
+- `CBulletManager::UpdateWorkload` runs in the second frame thread (`Device.seqParallel`, mtBullets) and calls the Lua bullet callbacks from there when they have listeners (upstream): don't add Lua state access in it; ask `script_callbacks_native::unused()` (an atomic counter).
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
