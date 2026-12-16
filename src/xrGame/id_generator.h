@@ -134,6 +134,19 @@ public:
 		return (m_tppBlocks[block].m_tCount);
 	}
 
+	// free ids of a block that pass a check (co-op: not held by an object the client has yet to destroy)
+	template <typename F>
+	IC CHUNK_ID free_in_block_if(u32 block, F usable) const
+	{
+		R_ASSERT2(block < m_tBlockCount, "Requesting block is invalid!");
+		const SID_Block& b = m_tppBlocks[block];
+		CHUNK_ID count = 0;
+		for (CHUNK_ID i = 0; i < b.m_tCount; ++i)
+			if (usable(VALUE_ID(b.m_tpIDs[i]) + VALUE_ID(block) * tBlockSize + tMinValue))
+				++count;
+		return (count);
+	}
+
 	IC bool is_free(VALUE_ID tValueID) const
 	{
 		if (tValueID == tInvalidValueID || tValueID < tMinValue || tValueID > tMaxValue)

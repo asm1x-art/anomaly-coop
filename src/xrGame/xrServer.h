@@ -177,6 +177,8 @@ public:
 	u32 id_block_count() const { return m_tID_Generator.block_limit(); }
 	static constexpr u32 id_block_size() { return 256; }
 	u16 free_ids_in_block(u32 block) const { return m_tID_Generator.free_in_block(block); }
+	template <typename F>
+	u16 free_ids_in_block_if(u32 block, F usable) const { return m_tID_Generator.free_in_block_if(block, usable); }
 	xr_object_id PerformIDgenFromBlock(u32 block) { return m_tID_Generator.tfGetIDFromBlock(block); }
 	bool is_id_free(xr_object_id ID) const { return m_tID_Generator.is_free(ID); }
 

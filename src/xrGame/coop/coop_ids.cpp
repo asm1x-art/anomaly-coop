@@ -97,6 +97,18 @@ namespace coop
 		    warn ? "! " : "", taken, all, taken * 100.f / all, g_blocks.size(), free_in_owned_blocks(server), when);
 	}
 
+	// Free ids of a block we could hand out now. A released object's id is free at once, but its object stays on the
+	// level until the client destroys it: a new character's game releases its ~2000 things in one go and asked in the
+	// same frame, so the block it had just emptied looked the most free, was leased, and none of its ids could be
+	// taken (PC check 2026-12-16: "held by level objects 512", the next id from the local generator).
+	static u16 usable_ids_in_block(const xrServer& server, u32 block)
+	{
+		if (!g_pGameLevel)
+			return server.free_ids_in_block(block);
+		const CObjectList& objects = Level().Objects;
+		return server.free_ids_in_block_if(block, [&objects](xr_object_id id) { return !objects.net_Find(id); });
+	}
+
 	static void send_request(const xrServer& server)
 	{
 		// our view of free ids per block lets the server pick a block that is actually usable
@@ -104,7 +116,7 @@ namespace coop
 		P.w_begin(M_ID_BLOCK_REQUEST);
 		P.w_u16(u16(server.id_block_count()));
 		for (u32 block = 0; block < server.id_block_count(); ++block)
-			P.w_u16(server.free_ids_in_block(block));
+			P.w_u16(usable_ids_in_block(server, block));
 		send(P);
 		g_request_pending = true;
 	}
@@ -247,7 +259,7 @@ namespace coop
 
 		const xrServer* server = local_server();
 		Msg("[coop] id block %u leased (ids %u..%u, %u free here)", block, block * 256, block * 256 + 255,
-		    server ? server->free_ids_in_block(block) : 0);
+		    server ? usable_ids_in_block(*server, block) : 0);
 	}
 
 	void want_new_character_ids()
