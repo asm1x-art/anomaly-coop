@@ -1,7 +1,9 @@
 // Wire format shared with the engine (src/xrGame/coop/coop_net.h):
 // u32 size | NET_Packet bytes (u16 type | payload), little-endian.
 
-export const PROTOCOL_VERSION = 28; // 28: 32-bit object ids (u32 wherever a message carries one)
+export const PROTOCOL_VERSION = 30; // 28: 32-bit object ids (u32 wherever a message carries one); 29: NPCs replicated by the
+                                    // server (NPC_STATES in blocks, NPC_REPL: replication.js); 30: a player's model, item and
+                                    // faction in ACTOR_STATE only when they change
 
 // engine id generator (xrServer::id_generator_type): blocks of 256 ids; the game says how many it uses (its
 // system.ltx [object_ids] limit), at most ID_BLOCK_MAX (OBJECT_ID_CAPACITY / 256)
@@ -14,7 +16,7 @@ export const M = {
   WELCOME: 2, // s->c: u32 client id
   PING: 3,    // c->s: u32 client time (ms), u32 the client's last round trip (ms), for the admin page
   PONG: 4,    // s->c: u32 echoed client time (ms)
-  ACTOR_STATE: 5, // c->s: stringZ level, vec3 position (f32 x, y, z), f32 yaw
+  ACTOR_STATE: 5, // c->s: stringZ level, vec3 position (f32 x, y, z), f32 yaw, then SLook (replication.js splitActorState)
   PEER_STATE: 6,  // s->c: u32 id, stringZ name, then ACTOR_STATE payload
   PEER_LEFT: 7,   // s->c: u32 id
   ENTITY_DEATH: 8, // c->s->others: u32 object id, stringZ section, u32 killer id, where the body lies (vec3, u16, u32)
@@ -39,7 +41,8 @@ export const M = {
   CHARACTER: 21,      // c->s: the player's own record (opaque here); s->c: that record, right after WELCOME
   SETTINGS: 22,       // s->c: stringZ "key=value" lines (settingsText), after WELCOME and to all when they change
   ACTOR_ACTION: 23,   // c->s: what the player's actor does (shots...), for the others' puppets; relayed like the above
-  NPC_STATES: 24,     // c->s: the level authority's online NPCs, for the others' NPC puppets; relayed like the above
+  NPC_STATES: 24,     // c->s: the level authority's online NPCs, for the others' NPC puppets: stringZ level, u16 snapshot,
+                      // u8 part, u8 parts, u16 count, per NPC u32 id, u16 size, its block (replication.js); not relayed
   COOP_HIT: 25,       // c->s: a hit for another game (an NPC it runs, a player's stand-in) or a grudge; relayed like the above
   // groups of players (server.js keeps them, by character name)
   GROUP: 26,          // c->s: u8 GROUP action, then u32 peer id (INVITE, ACCEPT, DECLINE) or stringZ name (KICK)
@@ -127,6 +130,10 @@ export const M = {
   SAVE_CHOICE: 65,    // s->c: as SAVES, after WELCOME and before WORLD_INFO, when the character has an exit save and
                       // another to choose from: the game asks the player which (LOAD_REQUEST, or none), then the world
   EXIT_THINGS_REQUEST: 66, // s->c, to the host: u32 save id, stringZ name: the things that player's shadow holds
+  NPC_REPL: 68,       // s->c: a level's NPCs for this game, as the server keeps them (replication.js): stringZ level, u16
+                      // count, per NPC u32 id, u8 NPC_KIND, u8 seq, a full block, the words changed, or nothing
+  ACK: 69,            // c->s: u32 bytes of the server's messages the game has handled so far (4-byte size + message each,
+                      // wrapping), every 100 ms: states wait while too many are on their way (replication.js)
   EXIT_THINGS: 67,    // c->s, the host: u32 save id, u32 total, u32 offset, data (u16 count, per thing u16 size and
                       // its state as OBJECT_STATE has it): with the record and progress the server has, the exit save
 };

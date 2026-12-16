@@ -16,6 +16,7 @@ const server = await startServer({ port: config.server.port, dataDir: config.ser
   autosaveMinutes: hostSecret ? config.host.autosave_minutes : null, pauseWhenEmpty: !!hostSecret,
   allowTests: config.server.allow_tests, language: config.server.language,
   idleTimeoutMs: config.server.idle_timeout * 1000,
+  net: config.net,
   adminPassword: config.server.admin_password || null,
   // builds_file: the launcher's builds.json, only those builds get in (and "dev" ones with allow_dev)
   builds: { file: config.server.builds_file || null, allowDev: config.server.allow_dev },

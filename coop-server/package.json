@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "bench:net": "node bench/replication.js"
   },
   "engines": {
     "node": ">=20"

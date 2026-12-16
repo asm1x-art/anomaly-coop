@@ -546,3 +546,9 @@ npc_wait_s           = 4     ; real s: an NPC who wants a shut door of the airlo
 open_ignores_bodies  = true  ; an open door goes through NPCs and loose things (as it does while it moves): no body pushes it shut
 door_swing_m         = 1.6   ; m from a door's hinge: its leaf's sweep
 npc_aside_m          = 3     ; m: an NPC standing still in an open door's sweep (not on his way through) is moved this far from it
+
+; Co-op network: how NPC states from a level's authority are taken (coop_npc.cpp). The server sends the NPCs near
+; a player with every snapshot and the farther ones less often (coop-server server.cfg [net] npc_mid_ms, npc_far_ms)
+[coop_net]
+npc_fresh_ms = 1000 ; ms: an NPC with no state for this long is not online in the authority's game: hidden here; keep
+                    ; it well over the server's npc_far_ms (400), or far NPCs blink

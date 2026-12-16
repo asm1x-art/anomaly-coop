@@ -4,7 +4,7 @@
 // runs every helicopter there: its scripts choose the way and the targets (heli_alife, heli_combat, heli_move,
 // heli_fire), its engine flies, aims, fires and takes the damage. In the other games a helicopter is a puppet:
 // nothing of its own runs (gamedata/scripts/coop_heli.script stops its logic), it flies where the authority's is
-// (the tail of M_NPC_STATES), turns its gun as that one does and fires blanks where it fires (eHeliShot), with the
+// (a block of its own in M_NPC_STATES), turns its gun as that one does and fires blanks where it fires (eHeliShot), with the
 // same tracers and ricochets. Its rockets fly and explode as any (coop_projectiles.h). A player's hit on a puppet goes
 // to the authority, where the helicopter takes it from the player's stand-in (coop_combat.h); the authority's bullets,
 // rockets and crash hit the other players through their stand-ins. The death goes as a vehicle's (coop_world.h
@@ -27,7 +27,7 @@ namespace coop
 	bool drive_heli_puppet(CHelicopter& heli);
 
 	// the authority's side
-	u32 write_heli_states(NET_Packet& P); // the level's helicopters, the tail of the first M_NPC_STATES packet; how many
+	u32 write_heli_states(NET_Packet& P); // the level's helicopters, their block in M_NPC_STATES; how many
 	void on_heli_shot(CHelicopter& heli, const Fvector& position, const Fvector& direction, int shot_num, s32 seed);
 	void on_heli_rocket(CHelicopter& heli, const Fvector& position);
 	// CHelicopter::ExplodeHelicopter around CPHDestroyable::Destroy: the pieces are made once for the world (shared), and
@@ -37,7 +37,7 @@ namespace coop
 	bool heli_breaking(); // coop_world.cpp on_object_registered: a piece of ours
 
 	// the others'
-	void read_heli_states(NET_Packet& P);           // the tail of M_NPC_STATES
+	void read_heli_states(NET_Packet& P);           // their block, from M_NPC_REPL
 	void play_heli_shot(u32 sender, NET_Packet& P);  // M_ACTOR_ACTION eHeliShot
 	void play_heli_break(u32 sender, NET_Packet& P); // eHeliBreak: u32 id, vec3 where it broke
 	// the authority's blew up there (eExplosion): the puppet's breaks the same, from that place

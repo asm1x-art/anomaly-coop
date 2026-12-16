@@ -12,7 +12,9 @@ namespace coop
 {
 	struct SLook;
 
-	// M_ACTOR_ACTION: what a player's character, or an NPC its game runs, does
+	// M_ACTOR_ACTION: what a player's character, or an NPC its game runs, does. The server passes them to the games on
+	// the sender's level only, but for the world's kinds (eBodyRest, ePropRest, eGlassBreak, eHeliBreak: WORLD_ACTIONS in
+	// coop-server/src/replication.js, by number): a new kind that changes the world goes on that list too
 	enum EActorAction : u8
 	{
 		eShot,        // u8 shot flags (coop_puppet.cpp)

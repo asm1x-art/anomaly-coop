@@ -43,6 +43,7 @@ namespace coop
 	}
 	const u32 LOG_FLUSH_INTERVAL_MS = 5000; // the log is kept in memory and written out on exit or "flush"
 	const u32 ACTOR_STATE_INTERVAL_MS = 100;
+	const u32 ACK_INTERVAL_MS = 100; // how often the server hears how much of what it sent we have handled (M_ACK)
 
 	enum EState
 	{
@@ -106,6 +107,8 @@ namespace coop
 		u32 m_last_ping = 0;
 		u32 m_last_log_flush = 0;
 		u32 m_last_actor_state = 0;
+		u32 m_last_ack = 0;
+		u32 m_handled_bytes = 0; // of what the server sent this connection, as it counts them (u32 size + message)
 		// set on the socket's thread when a pong comes: a pong left in the queue while a level loads (no frames)
 		// would count the whole load as the way there and back, and the world's clock (coop_time.cpp) adds half
 		// of it to the server's time
@@ -134,14 +137,18 @@ namespace coop
 
 	// coop_debug: how many messages of each type went each way, told every DEBUG_TRAFFIC_MS
 	static const u32 DEBUG_TRAFFIC_MS = 5000;
-	static const u16 MAX_TYPES = 64;
+	static const u16 MAX_TYPES = 80;
 	static u32 g_sent[MAX_TYPES], g_received[MAX_TYPES];
+	static u32 g_sent_bytes[MAX_TYPES], g_received_bytes[MAX_TYPES];
 	static u32 g_last_traffic = 0;
 
-	static void count(u32* counts, u16 type)
+	static void count(u32* counts, u32* bytes, u16 type, u32 size)
 	{
 		if (debug_mode && type < MAX_TYPES)
+		{
 			++counts[type];
+			bytes[type] += size;
+		}
 	}
 
 	static void debug_traffic()
@@ -155,17 +162,17 @@ namespace coop
 			string32 one;
 			if (g_sent[type])
 			{
-				xr_sprintf(one, " %u:%u", type, g_sent[type]);
+				xr_sprintf(one, " %u:%u/%u", type, g_sent[type], g_sent_bytes[type]);
 				sent += one;
 			}
 			if (g_received[type])
 			{
-				xr_sprintf(one, " %u:%u", type, g_received[type]);
+				xr_sprintf(one, " %u:%u/%u", type, g_received[type], g_received_bytes[type]);
 				received += one;
 			}
-			g_sent[type] = g_received[type] = 0;
+			g_sent[type] = g_received[type] = g_sent_bytes[type] = g_received_bytes[type] = 0;
 		}
-		Msg("[coop dbg] messages in %u s (type:count, coop_net.h): sent%s | received%s", DEBUG_TRAFFIC_MS / 1000,
+		Msg("[coop dbg] messages in %u s (type:count/bytes, coop_net.h): sent%s | received%s", DEBUG_TRAFFIC_MS / 1000,
 		    sent.empty() ? " none" : sent.c_str(), received.empty() ? " none" : received.c_str());
 	}
 
@@ -223,6 +230,7 @@ namespace coop
 		m_socket_error = 0;
 		m_hello_sent = false;
 		m_welcomed = false;
+		m_handled_bytes = 0;
 		m_client_id = 0;
 		m_master_id = 0;
 		m_rtt = 0;
@@ -389,7 +397,7 @@ namespace coop
 	{
 		if (m_state != eConnected)
 			return;
-		count(g_sent, *(const u16*)P.B.data);
+		count(g_sent, g_sent_bytes, *(const u16*)P.B.data, P.B.count + sizeof(u32));
 
 		xr_vector<u8> buf(sizeof(u32) + P.B.count);
 		*(u32*)buf.data() = P.B.count;
@@ -411,7 +419,8 @@ namespace coop
 	{
 		u16 type;
 		P.r_begin(type);
-		count(g_received, type);
+		count(g_received, g_received_bytes, type, P.B.count + sizeof(u32));
+		m_handled_bytes += P.B.count + sizeof(u32);
 
 		switch (type)
 		{
@@ -448,7 +457,7 @@ namespace coop
 			if (P.r_elapsed())
 			{
 				read_look(P, peer.look);
-				peer.has_look = true;
+				peer.has_look = peer.look.visual.size() > 0; // its model comes with the first state the server gives us
 			}
 			peer.last_update = Device.dwTimeContinual;
 			if (inserted)
@@ -606,12 +615,9 @@ namespace coop
 			on_peer_action(sender, P);
 			break;
 		}
-		case M_NPC_STATES:
-		{
-			const u32 sender = P.r_u32();
-			on_npc_states(sender, P);
+		case M_NPC_REPL:
+			on_npc_repl(P);
 			break;
-		}
 		case M_COOP_HIT:
 		{
 			const u32 sender = P.r_u32();
@@ -873,6 +879,16 @@ namespace coop
 			P.w_begin(M_PING);
 			P.w_u32(ping_stamp());
 			P.w_u32(rtt());
+			send(P);
+		}
+		// the server sends states only while we keep up with them (coop-server/src/replication.js): a slow link or a
+		// level loading (messages wait unhandled) gets the newest ones later instead of a queue of old ones
+		if (now - m_last_ack >= ACK_INTERVAL_MS)
+		{
+			m_last_ack = now;
+			NET_Packet P;
+			P.w_begin(M_ACK);
+			P.w_u32(m_handled_bytes);
 			send(P);
 		}
 		if (now - m_last_actor_state >= ACTOR_STATE_INTERVAL_MS)

@@ -30,7 +30,7 @@ namespace coop
 	static const u32 SEND_INTERVAL_MS = 100;
 	static const u32 HOST_SEND_INTERVAL_MS = 1000; // nobody else here: only the host follows the stream, to know which
 	                                               // squads we have online (squad_online_elsewhere)
-	static const u32 FRESH_MS = 500;        // a state older than this: the authority no longer has that NPC online
+	static const u32 HELI_ENTITY = u32(-1);  // the helicopters' block among the NPCs' (coop_heli.h)
 	static const u32 BRING_RETRY_MS = 3000; // how often an NPC the authority has and we don't is moved to it
 	static const u32 MAX_PER_PACKET = 100;
 	static const u32 MAX_PARTS = 4;         // bone partitions streamed (stalkers have legs, torso, head)
@@ -75,6 +75,25 @@ namespace coop
 	static bool g_remote_sound = false;      // playing a sound the authority sent
 	static u32 g_last_stream = 0;            // when the authority's states last came
 
+	// mod_system_coop.ltx [coop_net]
+	struct SNetSettings
+	{
+		u32 npc_fresh_ms = 1000; // a state older than this: the authority no longer has that NPC online (the server
+		                         // sends far ones every npc_far_ms of its server.cfg [net], 400 ms)
+	};
+
+	static const SNetSettings& net_settings()
+	{
+		static SNetSettings s;
+		static bool loaded = false;
+		if (!loaded && pSettings)
+		{
+			loaded = true;
+			s.npc_fresh_ms = READ_IF_EXISTS(pSettings, r_u32, "coop_net", "npc_fresh_ms", s.npc_fresh_ms);
+		}
+		return s;
+	}
+
 	static CALifeSimulator& alife_rw()
 	{
 		return const_cast<CALifeSimulator&>(ai().alife());
@@ -98,7 +117,7 @@ namespace coop
 
 	static bool fresh(const SNpcState& state)
 	{
-		return Device.dwTimeContinual - state.received < FRESH_MS;
+		return Device.dwTimeContinual - state.received < net_settings().npc_fresh_ms;
 	}
 
 	// another player runs our level: its NPCs are puppets here. Known from the level's first update on
@@ -339,12 +358,34 @@ namespace coop
 		return blend ? blend->motionID.val : NO_MOTION;
 	}
 
+	// 16 bits for what needs no more: the model's heading (wraps, read through angle_lerp) and the aim quaternions'
+	// components (-1..1, normalised again when read): 26 bytes less per stalker, and fewer words change in a fight
+	static void w_angle16(NET_Packet& P, float a)
+	{
+		P.w_s16(s16(iFloor(angle_normalize_signed(a) / PI * 32767.f + .5f)));
+	}
+
+	static float r_angle16(NET_Packet& P)
+	{
+		return float(P.r_s16()) * PI / 32767.f;
+	}
+
+	static void w_unit16(NET_Packet& P, float v)
+	{
+		P.w_s16(s16(iFloor(clampr(v, -1.f, 1.f) * 32767.f + .5f)));
+	}
+
+	static float r_unit16(NET_Packet& P)
+	{
+		return float(P.r_s16()) / 32767.f;
+	}
+
+	// an NPC's state, its block in M_NPC_STATES: where it is first (the server sends the NPCs near a player more often)
 	static void write_state(NET_Packet& P, CCustomMonster* npc)
 	{
-		P.w_u32(npc->ID());
 		P.w_vec3(npc->Position());
 		const Fmatrix& X = npc->XFORM();
-		P.w_float(atan2f(X.k.x, X.k.z));
+		w_angle16(P, atan2f(X.k.x, X.k.z));
 		const SRotation& body = npc->movement().m_body.current;
 		P.w_float(body.yaw);
 		P.w_float(body.pitch);
@@ -364,10 +405,10 @@ namespace coop
 			{
 				Fquaternion q;
 				q.set(*m);
-				P.w_float(q.x);
-				P.w_float(q.y);
-				P.w_float(q.z);
-				P.w_float(q.w);
+				w_unit16(P, q.x);
+				w_unit16(P, q.y);
+				w_unit16(P, q.z);
+				w_unit16(P, q.w);
 			}
 		}
 
@@ -399,20 +440,41 @@ namespace coop
 				npcs.push_back(npc);
 		}
 
-		const u32 packets = _max(u32(1), (u32(npcs.size()) + MAX_PER_PACKET - 1) / MAX_PER_PACKET);
-		for (u32 part = 0; part < packets; ++part)
+		// the level's helicopters (coop_heli.h), a block of their own after the NPCs'; nothing at all to say: nothing
+		// is sent
+		NET_Packet helis;
+		helis.write_start();
+		if (!write_heli_states(helis) && npcs.empty())
+			return;
+
+		// one snapshot, in as many parts as it takes; the server takes it as the level's NPCs once all are in
+		static u16 snapshot = 0;
+		++snapshot;
+		const u32 blocks = u32(npcs.size()) + 1;
+		const u32 parts = (blocks + MAX_PER_PACKET - 1) / MAX_PER_PACKET;
+		for (u32 part = 0; part < parts; ++part)
 		{
 			const u32 first = part * MAX_PER_PACKET;
-			const u32 count = _min(MAX_PER_PACKET, u32(npcs.size()) - first);
+			const u32 count = _min(MAX_PER_PACKET, blocks - first);
 			NET_Packet P;
 			P.w_begin(M_NPC_STATES);
 			P.w_stringZ(Level().name());
+			P.w_u16(snapshot);
+			P.w_u8(u8(part));
+			P.w_u8(u8(parts));
 			P.w_u16(u16(count));
-			for (u32 i = 0; i < count; ++i)
-				write_state(P, npcs[first + i]);
-			// the first ends with the level's helicopters (coop_heli.h); nothing at all to say: nothing is sent
-			if (!part && !write_heli_states(P) && npcs.empty())
-				return;
+			for (u32 i = first; i < first + count; ++i)
+			{
+				P.w_u32(i < npcs.size() ? npcs[i]->ID() : HELI_ENTITY);
+				const u32 at = P.w_tell();
+				P.w_u16(0);
+				if (i < npcs.size())
+					write_state(P, npcs[i]);
+				else
+					P.w(helis.B.data, helis.B.count);
+				const u16 size = u16(P.w_tell() - at - sizeof(u16));
+				P.w_seek(at, &size, sizeof(size));
+			}
 			send(P);
 		}
 	}
@@ -435,7 +497,7 @@ namespace coop
 	static void read_state(NET_Packet& P, SNpcState& state)
 	{
 		P.r_vec3(state.position);
-		state.heading = P.r_float();
+		state.heading = r_angle16(P);
 		state.body.yaw = P.r_float();
 		state.body.pitch = P.r_float();
 		state.body.roll = 0.f;
@@ -449,10 +511,11 @@ namespace coop
 			state.sight_enabled = !!P.r_u8();
 			for (Fquaternion& q : state.aim)
 			{
-				q.x = P.r_float();
-				q.y = P.r_float();
-				q.z = P.r_float();
-				q.w = P.r_float();
+				q.x = r_unit16(P);
+				q.y = r_unit16(P);
+				q.z = r_unit16(P);
+				q.w = r_unit16(P);
+				q.normalize();
 			}
 		}
 		const u8 parts = P.r_u8();
@@ -488,20 +551,16 @@ namespace coop
 		return true;
 	}
 
-	static void note_streamed(const shared_str& level, NET_Packet& P)
+	static void note_streamed(const shared_str& level, xr_object_id id, NET_Packet& P)
 	{
 		SNpcState state;
-		for (u16 count = P.r_u16(); count; --count)
-		{
-			const xr_object_id id = P.r_u32();
-			read_state(P, state);
-			CSE_ALifeMonsterAbstract* npc = smart_cast<CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(id, true));
-			if (npc && npc->m_group_id != u16(-1))
-				g_streamed[npc->m_group_id] = {Device.dwTimeContinual, level, state.position};
-			// as wounded as it is there: the host's world (its saves, a player who comes in) and the squads' health it
-			// tells the others (coop_squads.script) have it so
-			take_health(npc, state.health);
-		}
+		read_state(P, state);
+		CSE_ALifeMonsterAbstract* npc = smart_cast<CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(id, true));
+		if (npc && npc->m_group_id != u16(-1))
+			g_streamed[npc->m_group_id] = {Device.dwTimeContinual, level, state.position};
+		// as wounded as it is there: the host's world (its saves, a player who comes in) and the squads' health it
+		// tells the others (coop_squads.script) have it so
+		take_health(npc, state.health);
 	}
 
 	bool set_offline_health(xr_object_id id, float health)
@@ -578,42 +637,158 @@ namespace coop
 
 	//------------------------------------------------------------------------------------------------
 
-	static u32 g_early_states = 0; // dropped while the host's world loads (a restarted host: players stream on)
+	static u32 g_early_states = 0; // came while the host's world loads (a restarted host: players stream on)
 
-	void on_npc_states(u32 sender, NET_Packet& P)
+	// The NPCs' blocks as the server passed them on (M_NPC_REPL, coop-server/src/replication.js): each a full one, the
+	// words changed since the one before, the same again, or gone. Kept per level, across level loads (the server
+	// goes on from what it sent us), dropped with the connection.
+	enum ENpcRecord : u8
+	{
+		eNpcFull,
+		eNpcDelta,
+		eNpcSame,
+		eNpcGone,
+	};
+
+	struct SNpcBlock
+	{
+		u8 seq = 0; // up by one with every full and delta record: a delta is on top of seq - 1, a same one is seq
+		xr_vector<u8> data;
+	};
+
+	static xr_map<shared_str, xr_map<u32, SNpcBlock>> g_blocks;
+	static u32 g_repl_records = 0, g_repl_stale = 0; // coop_debug: records taken, records on a block we don't have
+
+	// one record into blocks; the block as the authority has it now, or null (gone, or on a block we don't have: it
+	// waits for the next full one); false: the message is broken, the rest of it is left
+	static bool take_record(NET_Packet& P, xr_map<u32, SNpcBlock>& blocks, u32 id, u8 kind, u8 seq, SNpcBlock*& block)
+	{
+		block = nullptr;
+		auto it = blocks.find(id);
+		switch (kind)
+		{
+		case eNpcFull:
+		{
+			const u16 size = P.r_u16();
+			if (size > P.r_elapsed())
+				return false;
+			SNpcBlock& b = blocks[id];
+			b.seq = seq;
+			b.data.resize(size);
+			if (size)
+				P.r(b.data.data(), size);
+			block = &b;
+			return true;
+		}
+		case eNpcDelta:
+		{
+			const u16 size = P.r_u16();
+			const u32 words = (u32(size) + 3) / 4;
+			u8 mask[512];
+			const u32 mask_size = (words + 7) / 8;
+			if (mask_size > sizeof(mask) || mask_size > P.r_elapsed())
+				return false;
+			P.r(mask, mask_size);
+			const bool ours = it != blocks.end() && it->second.data.size() == size && it->second.seq == u8(seq - 1);
+			for (u32 w = 0; w < words; ++w)
+			{
+				if (!(mask[w / 8] & (1 << (w % 8))))
+					continue;
+				const u32 len = _min(u32(4), u32(size) - w * 4);
+				if (len > P.r_elapsed())
+					return false;
+				if (ours)
+					P.r(it->second.data.data() + w * 4, len);
+				else
+					P.r_advance(len);
+			}
+			if (!ours)
+			{
+				++g_repl_stale;
+				return true;
+			}
+			it->second.seq = seq;
+			block = &it->second;
+			return true;
+		}
+		case eNpcSame:
+			if (it == blocks.end() || it->second.seq != seq)
+				++g_repl_stale;
+			else
+				block = &it->second;
+			return true;
+		case eNpcGone:
+			if (it != blocks.end())
+				blocks.erase(it);
+			return true;
+		}
+		return false;
+	}
+
+	void on_npc_repl(NET_Packet& P)
 	{
 		shared_str level;
 		P.r_stringZ(level);
-		if (is_host())
+		const bool host = is_host();
+		if (host && !world_ready())
 		{
-			// no A-Life yet to look the squads up in; a stream, the next ones fill g_streamed again
-			if (!world_ready())
-			{
-				if (!g_early_states++ && debug_mode)
-					Msg("[coop dbg] NPC states before our world is up: dropped until it is");
-				return;
-			}
-			if (g_early_states)
-			{
-				if (debug_mode)
-					Msg("[coop dbg] world up: %u NPC state message(s) dropped while it loaded", g_early_states);
-				g_early_states = 0;
-			}
-			return note_streamed(level, P);
+			// no A-Life yet to look the squads up in; the server goes on from what it sent: keep the blocks
+			if (!g_early_states++ && debug_mode)
+				Msg("[coop dbg] NPC states before our world is up: kept, not looked at until it is");
 		}
-		// only the authority of a level sends; we may have been it a moment ago
-		if (!g_pGameLevel || level != Level().name() || is_authority(level))
-			return;
+		else if (host && g_early_states)
+		{
+			if (debug_mode)
+				Msg("[coop dbg] world up: %u NPC state message(s) came while it loaded", g_early_states);
+			g_early_states = 0;
+		}
+		// the level's authority runs its NPCs here; we may have been it a moment ago
+		const bool ours = !host && g_pGameLevel && level == Level().name() && !is_authority(level);
+		const bool look = ours || (host && world_ready());
+		if (ours)
+			g_last_stream = Device.dwTimeContinual;
 
-		g_last_stream = Device.dwTimeContinual;
-		const u16 count = P.r_u16();
-		for (u16 i = 0; i < count; ++i)
+		xr_map<u32, SNpcBlock>& blocks = g_blocks[level];
+		for (u16 count = P.r_u16(); count; --count)
 		{
-			const xr_object_id id = P.r_u32();
-			read_state(P, g_states[id]);
+			if (P.r_elapsed() < 6)
+				break;
+			const u32 id = P.r_u32();
+			const u8 kind = P.r_u8();
+			const u8 seq = P.r_u8();
+			SNpcBlock* block;
+			if (!take_record(P, blocks, id, kind, seq, block))
+			{
+				Msg("! [coop] a broken NPC message for %s: the rest of it is left", level.c_str());
+				break;
+			}
+			++g_repl_records;
+			if (kind == eNpcGone && ours && id != HELI_ENTITY)
+				g_states.erase(xr_object_id(id)); // not online in the authority's game any more
+			if (!block || !look)
+				continue;
+			NET_Packet S;
+			S.construct(block->data.data(), u32(block->data.size()));
+			S.r_pos = 0;
+			if (id == HELI_ENTITY)
+			{
+				if (ours)
+					read_heli_states(S);
+			}
+			else if (host)
+				note_streamed(level, xr_object_id(id), S);
+			else
+				read_state(S, g_states[xr_object_id(id)]);
 		}
-		if (P.r_elapsed() > 0) // the first packet: the helicopters after the NPCs
-			read_heli_states(P);
+
+		static u32 last = 0;
+		if (debug_mode && Device.dwTimeContinual - last >= 5000)
+		{
+			last = Device.dwTimeContinual;
+			Msg("[coop dbg] NPC replication: %u records in 5 s, %u on a block we don't have (they wait for a full one)",
+			    g_repl_records, g_repl_stale);
+			g_repl_records = g_repl_stale = 0;
+		}
 	}
 
 	static void set_hidden(CCustomMonster* npc, bool hidden)
@@ -668,7 +843,7 @@ namespace coop
 		if (Device.dwTimeContinual - last < SEND_INTERVAL_MS)
 			return;
 		last = Device.dwTimeContinual;
-		const bool stream = Device.dwTimeContinual - g_last_stream < FRESH_MS;
+		const bool stream = Device.dwTimeContinual - g_last_stream < net_settings().npc_fresh_ms;
 		for (u32 i = 0, n = Level().Objects.o_count(); i < n; ++i)
 		{
 			CCustomMonster* npc = as_npc(Level().Objects.o_get_by_iterator(i));
@@ -947,6 +1122,9 @@ namespace coop
 
 	void clear_npc_sync()
 	{
+		// the server goes on from the blocks it sent us while we are connected, a level load or not
+		if (!is_connected())
+			g_blocks.clear();
 		clear_heli_sync();
 		show_all();
 		g_states.clear();
