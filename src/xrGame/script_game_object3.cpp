@@ -760,11 +760,13 @@ float CScriptGameObject::GetObjectVisibleDistance(const CScriptGameObject* obj)
     if (obj == nullptr)
     {
         ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject: [%s] wrong parameters.", object().cNameSect_str());
+        return 0.0F; // was: went on and dereferenced the null obj
     }
     CCustomMonster* custom_monster = smart_cast<CCustomMonster*>(&object());
     if (custom_monster == nullptr)
     {
         ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject: [%s] cannot access class member CCustomMonster.", object().cNameSect_str());
+        return 0.0F; // not a monster: was a null dereference
     }
     float distance = 0.0F;
     return custom_monster->visual_memory()->object_visible_distance(&obj->object(), distance);
@@ -775,11 +777,13 @@ float CScriptGameObject::GetObjectLuminocity(const CScriptGameObject* obj)
     if (obj == nullptr)
     {
         ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject: [%s] wrong parameters.", object().cNameSect_str());
+        return 0.0F; // was: went on and dereferenced the null obj
     }
     CCustomMonster* custom_monster = smart_cast<CCustomMonster*>(&object());
     if (custom_monster == nullptr)
     {
         ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject: [%s] cannot access class member CCustomMonster.", object().cNameSect_str());
+        return 0.0F; // not a monster: was a null dereference
     }
     return custom_monster->visual_memory()->object_luminocity(&obj->object());
 }
@@ -1173,6 +1177,8 @@ void CScriptGameObject::set_movement_selection_type(ESelectionType selection_typ
 	if (!stalker)
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
 		                                "CAI_Stalker : cannot access class member set_movement_selection_type!");
+	if (!stalker)
+		return;
 	stalker->movement().game_selector().set_selection_type(selection_type);
 }
 
