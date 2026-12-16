@@ -356,6 +356,9 @@ CLANG_COMPAT = [
     # typo correction "fixes" MSVC-style unqualified use of dependent-base types (const_reference
     # in xr_vector) into std::is_reference and fails; without it -fms-compatibility resolves them
     "/clang:-fno-spell-checking",
+    # the engine checks `this` against null (Shader/ShaderElement::equal, DetailManager, operator_abstract,
+    # GameObject...); clang drops those checks as always false unless null checks are kept, MSVC keeps them
+    "/clang:-fno-delete-null-pointer-checks",
     "-Wno-error",
     "-Wno-c++11-narrowing",
     "-Wno-register",
