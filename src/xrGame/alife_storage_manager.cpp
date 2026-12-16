@@ -23,6 +23,7 @@
 #include "string_table.h"
 #include "../xrEngine/igame_persistent.h"
 #include "autosave_manager.h"
+#include "save_file.h"
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 #include "pch_script.h"
@@ -79,39 +80,31 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 #endif
 	//-Alundaio
 
-	u32 source_count;
-	u32 dest_count;
-	void* dest_data;
-	{
-		CMemoryWriter stream;
-		header().save(stream);
-		time_manager().save(stream);
-		spawns().save(stream);
-		objects().save(stream);
-		registry().save(stream);
-
-		source_count = stream.tell();
-		void* source_data = stream.pointer();
-		dest_count = rtc_csize(source_count);
-		dest_data = xr_malloc(dest_count);
-		dest_count = rtc_compress(dest_data, dest_count, source_data, source_count);
-	}
+	// the stream as before; the file around it (layout, parts, checksums) is save_file.h's
+	CTimer timer;
+	timer.Start();
+	CMemoryWriter stream;
+	xr_vector<save_file::cut> cuts;
+	header().save(stream);
+	time_manager().save(stream);
+	cuts.push_back({stream.tell(), 0, true});
+	spawns().save(stream);
+	cuts.push_back({stream.tell(), 0, true});
+	objects().save(stream, &cuts);
+	cuts.push_back({stream.tell(), 0, true});
+	registry().save(stream);
+	const float stream_ms = timer.GetElapsed_sec() * 1000.f;
 
 	string_path temp;
 	FS.update_path(temp, "$game_saves$", m_save_name);
 	IWriter* writer = FS.w_open(temp);
-	writer->w_u32(u32(-1));
-	writer->w_u32(ALIFE_VERSION);
-
-	writer->w_u32(source_count);
-	writer->w(dest_data, dest_count);
-	xr_free(dest_data);
+	u32 parts = 0;
+	save_file::write(*writer, stream.pointer(), stream.size(), cuts, &parts);
+	const u32 file_size = u32(writer->tell());
 	FS.w_close(writer);
-#ifdef DEBUG
-	Msg							("* Game %s is successfully saved to file '%s' (%d bytes compressed to %d)",m_save_name,temp,source_count,dest_count + 4);
-#else // DEBUG
-	Msg("* Game %s is successfully saved to file '%s'", m_save_name, temp);
-#endif // DEBUG
+	Msg("* Game %s is successfully saved to file '%s' (%u bytes in %u part(s) from %u; %.0f ms: stream %.0f, file %.0f)",
+		m_save_name, temp, file_size, parts, stream.size(), timer.GetElapsed_sec() * 1000.f, stream_ms,
+		timer.GetElapsed_sec() * 1000.f - stream_ms);
 
 	//Alundaio: To get the savegame fname to make our own custom save states
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
@@ -223,8 +216,20 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
 		return (false);
 	}
 
-	CHECK_OR_EXIT(CSavedGameWrapper::valid_saved_game(*stream),
-	              make_string("%s\nSaved game version mismatch or saved game is corrupted",file_name));
+	// the whole file is checked (layout, versions, checksums, decompression) before the world goes: a save this
+	// build cannot read ends the game with the reason, it is never half loaded
+	void* source_data = nullptr;
+	u32 source_count = 0;
+	u32 save_version = 0;
+	save_file::result read_result;
+	{
+		LOAD_TIMER("alife: read + decompress the save");
+		read_result = save_file::read(*stream, source_data, source_count, &save_version);
+	}
+	FS.r_close(stream);
+	string256 why;
+	CHECK_OR_EXIT(read_result == save_file::ok,
+	              make_string("%s\nCannot load the saved game: %s", file_name, save_file::describe(read_result, save_version, why)));
 	/*
 		string512					temp;
 		strconcat					(sizeof(temp),temp,CStringTable().translate("st_loading_saved_game").c_str()," \"",save_name,SAVE_EXTENSION,"\"");
@@ -238,13 +243,6 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
 		reload(m_section);
 	}
 
-	u32 source_count = stream->r_u32();
-	void* source_data = xr_malloc(source_count);
-	{
-		LOAD_TIMER("alife: decompress the save");
-		rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32));
-	}
-	FS.r_close(stream);
 	load(source_data, source_count, file_name);
 	xr_free(source_data);
 

@@ -10,6 +10,7 @@
 
 #include "xrServer_Objects_ALife.h"
 #include "profiler.h"
+#include "save_file.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -35,6 +36,8 @@ public:
 	CALifeObjectRegistry(LPCSTR section);
 	virtual ~CALifeObjectRegistry();
 	virtual void save(IWriter& memory_stream);
+	// cuts: where the parts of a save file may end (after each top-level object with its children), save_file.h
+	void save(IWriter& memory_stream, xr_vector<save_file::cut>* cuts);
 	void load(IReader& file_stream);
 	IC void add(CSE_ALifeDynamicObject* object);
 	IC void remove(const ALife::_OBJECT_ID& id, bool no_assert = false);

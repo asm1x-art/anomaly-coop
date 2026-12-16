@@ -270,6 +270,17 @@ actions.travel = {
 	end,
 }
 
+-- console, command[, argument]: a console command (e.g. "console, save, name": the save bench, tools/saves); the
+-- argument apart, as the ini drops the space between them
+actions.console = {
+	start = function(a)
+		local cmd = (a[2] or "") .. (a[3] and (" " .. a[3]) or "")
+		status("console: " .. cmd)
+		get_console():execute(cmd)
+		return nil
+	end,
+}
+
 -- die: the bot's actor dies (a death in co-op: back to our own save, the world loaded again, our things put back); the
 -- scenario goes on with the next step once the actor is there again
 actions.die = {

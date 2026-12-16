@@ -475,6 +475,15 @@ usage_warn_percent = 90  ; from this share of ids taken that line is a warning (
 [object_ids]
 limit = 65535
 
+; Saved games (src/xrGame/save_file.h, task 8): the .scop is written in parts, each compressed on its own, with checksums.
+; Parts end between objects by their ids, so a part whose objects did not change since the last save stays byte for
+; byte the same and the co-op server keeps it once (coop-server/src/storage.js). Saves of the old one-piece layout are
+; still read. Damaged or foreign saves are refused with the reason.
+[save_format]
+parts            = true ; false: the old one-piece layout (older builds of ALIFE_VERSION 7 can read it)
+objects_per_part = 16   ; objects in a part on average: fewer = less new data per save on the server, a bigger file
+max_part_kb      = 256  ; stream KB: a part this big ends at the next object whatever its id
+
 ; Co-op: crash dumps (src/xrGame/coop/coop_logs.cpp). On a fatal error the game writes a small mini dump into the
 ; logs folder (the crashed thread's stacks, the build, the error text; no user names); the next connection sends it
 ; to the co-op server with the logs, where coop-server/tools/crashes.js groups the crashes.
@@ -581,6 +590,25 @@ step_3 = spawn, medkit, 2
 step_4 = pickup, 5
 step_5 = save, bot
 step_6 = walk, 30, 120
+
+; save bench (tools/saves/bench.sh): three local saves, a level change, a damaged save refused, quit
+[coop_bot_savebench]
+step_1 = wait, 5
+step_2 = console, save, savebench_1
+step_3 = wait, 3
+step_4 = console, save, savebench_2
+step_5 = wait, 3
+step_6 = console, save, savebench_3
+step_7 = wait, 3
+step_8 = console, load, savebench_damaged
+step_9 = wait, 3
+step_10 = console, load, savebench_old
+step_11 = wait, 3
+step_12 = travel, gar_smart_terrain_3_5
+step_13 = wait, 5
+step_14 = console, save, savebench_4
+step_15 = wait, 3
+step_16 = quit
 
 ; a death in co-op: things picked up, the actor dies, the game goes back to its own save and on
 [coop_bot_death]

@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import { M, REFUSED, ROLLBACK, LOAD, GROUP, GROUP_NOTE, GROUP_FLAG, PROTOCOL_VERSION, ID_BLOCK_MAX, NO_BLOCK, CHUNK_SIZE, MAX_SAVES_LISTED,
   EXIT_SAVE_NAME, AUTO_SAVE_NAME, TIME_FLAG, TIME_SET, TIME_TICK_MS, encode, createDecoder, readStringZ, readStringsZ, stringZ, u16, u32 } from './protocol.js';
 import { openStorage, WORLD_FILES, safeFileName } from './storage.js';
+import { splitSave } from './save_parts.js';
 import { settingsText, FACTIONS } from './settings.js';
 import { WORLD, RULES, FACTION_NAMES, setSetting, setFaction, saveLabel, yesNo, WORLD_EVENTS, worldEventOf, toEveryGame, eventActions } from './admin_commands.js';
 import { createClock } from './clock.js';
@@ -1257,11 +1258,21 @@ tests=1` : ''));
           break;
         case M.WORLD_DONE: {
           if (!upload) break;
+          // a save in parts whose sizes or checksums do not fit never becomes the world (a broken upload or game)
+          const damaged = splitSave(upload.files[0])?.error;
+          if (damaged) {
+            log(`[${id}] '${client.name}' uploaded a damaged world (${damaged}), not kept: the world stays revision ${storage.worldInfo()?.revision ?? 'none'}`);
+            upload = null;
+            break;
+          }
           // an autosave of a world nobody is in (offline_sim): only the newest one of a run of them is kept
           const empty = upload.meta.reason === 'auto' && !players().some(([, c]) => c.inWorld);
           const before = storage.saves().at(-1);
           const revision = storage.writeWorld(client.name, upload.files, { ...upload.meta, empty });
-          log(`[${id}] '${client.name}' uploaded the world, revision ${revision} (${upload.meta.reason}${empty ? ', nobody in it' : ''})`);
+          const w = storage.lastWrite();
+          const kb = (n) => Math.round(n / 1024);
+          log(`[${id}] '${client.name}' uploaded the world, revision ${revision} (${upload.meta.reason}${empty ? ', nobody in it' : ''})` +
+            (w ? `: ${kb(w.bytes)} KB in ${w.parts} parts, ${w.newParts} new (${kb(w.newBytes)} KB kept)` : `: ${kb(upload.files[0].length)} KB in one piece`));
           if (empty && before?.empty && before.reason === 'auto' && storage.deleteSave(before.revision))
             log(`the autosave before it, revision ${before.revision}, also of the empty world, dropped`);
           const since = upload.startedAt - journalOverlapMs;

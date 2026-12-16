@@ -129,8 +129,9 @@ namespace coop
 		eGroupStory, // the leader: the group shares its story or stops (coop_story.script)
 	};
 
-	const u16 PROTOCOL_VERSION = 30; // 28: 32-bit object ids; 29: NPCs replicated by the server (M_NPC_REPL); 30: a
-	                                 // player's strings in M_ACTOR_STATE only when they change
+	const u16 PROTOCOL_VERSION = 31; // 28: 32-bit object ids; 29: NPCs replicated by the server (M_NPC_REPL); 30: a
+	                                 // player's strings in M_ACTOR_STATE only when they change; 31: world saves in
+	                                 // parts (save_file.h), which older builds cannot load
 
 	// How a peer's character looks and moves, for its puppet (coop_puppet.cpp)
 	struct SLook

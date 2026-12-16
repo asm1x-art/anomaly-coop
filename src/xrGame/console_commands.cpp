@@ -1248,9 +1248,10 @@ public:
 			return;
 		}
 
-		if (!CSavedGameWrapper::valid_saved_game(saved_game))
+		string256 why;
+		if (!CSavedGameWrapper::readable_saved_game(saved_game, why))
 		{
-			Msg("! Cannot load saved game %s, version mismatch or saved game is corrupted", saved_game);
+			Msg("! Cannot load saved game %s: %s", saved_game, why);
 			return;
 		}
 
@@ -1330,9 +1331,10 @@ public:
 			return;
 		}
 
-		if (!CSavedGameWrapper::valid_saved_game(g_last_saved_game))
+		string256 why;
+		if (!CSavedGameWrapper::readable_saved_game(g_last_saved_game, why))
 		{
-			Msg("! Cannot load saved game %s, version mismatch or saved game is corrupted", g_last_saved_game);
+			Msg("! Cannot load saved game %s: %s", g_last_saved_game, why);
 			return;
 		}
 
