@@ -1622,6 +1622,9 @@ LPCSTR CInifile::r_string(LPCSTR S, LPCSTR L) const
 	if (!S || !L || !strlen(S) || !strlen(L)) //--#SM+#-- [fix for one of "xrDebug - Invalid handler" error log]
 	{
 		Msg("!![ERROR] CInifile::r_string: S = [%s], L = [%s]", S, L);
+		// a null section or key would crash inside strcmp/strlwr without any message
+		if (!S || !L)
+			Debug.fatal(DEBUG_INFO, "CInifile::r_string: null %s (section [%s], key [%s])", S ? "key" : "section", S ? S : "", L ? L : "");
 	}
 
 	Sect const& I = r_section(S);
