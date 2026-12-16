@@ -710,7 +710,6 @@ void Startup()
 
 	// Main cycle
 	Msg("* [x-ray]: Starting Main Loop");
-	Memory.mem_usage();
 
 	Device.Run();
 
@@ -1245,7 +1244,8 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 		//. InitInput ( );
 		Engine.External.Initialize();
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+			Console->Execute("stat_memory");
 
 		Startup();
 		Core._destroy();
@@ -1588,8 +1588,11 @@ void CApplication::LoadEnd()
 	if (0 == ll_dwReference)
 	{
 		Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
-		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+		{
+			Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
+			Console->Execute("stat_memory");
+		}
 		g_appLoaded = TRUE;
 		// DUMP_PHASE;
 	}
@@ -1643,7 +1646,8 @@ void CApplication::LoadStage()
 	VERIFY(ll_dwReference);
 	Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
 	phase_timer.Start();
-	Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
+	if (g_load_mem_stats)
+		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
 
 	if (g_pGamePersistent->GameType() == 1 && !xr_strcmp(g_pGamePersistent->m_game_params.m_alife, "alife"))
 		max_load_stage = 17;
