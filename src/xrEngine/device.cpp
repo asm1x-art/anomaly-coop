@@ -692,8 +692,7 @@ void CRenderDevice::Run()
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
-	if (!g_coop_headless) // its window is hidden: the player keeps the focus
-		SetForegroundWindow(m_hWnd);
+	xr_set_foreground(m_hWnd); // a headless game's window is hidden: the player keeps the focus
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread

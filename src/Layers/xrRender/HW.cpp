@@ -674,11 +674,11 @@ void CHW::updateWindowProps(HWND m_hWnd)
 	if (!g_dedicated_server)
 	{
 		ShowCursor(FALSE);
-		SetForegroundWindow(m_hWnd);
+		xr_set_foreground(m_hWnd);
 		RECT winRect;
 		GetClientRect(m_hWnd, &winRect);
 		MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-		ClipCursor(&winRect);
+		xr_clip_cursor(&winRect); // only while our window is in front (device.h)
 	}
 #endif
 }

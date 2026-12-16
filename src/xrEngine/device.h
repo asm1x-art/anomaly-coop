@@ -544,6 +544,18 @@ inline void xr_clip_cursor(const RECT* rect)
 	}
 	ClipCursor(rect);
 }
+// Every focus grab goes through these: a headless game never takes the focus (a -null_render bot came in front of the
+// player's game, PC check 2026-12-16); a visible one asks for it as before
+inline void xr_set_foreground(HWND wnd)
+{
+	if (!g_coop_headless)
+		SetForegroundWindow(wnd);
+}
+inline void xr_set_active_window(HWND wnd)
+{
+	if (!g_coop_headless)
+		SetActiveWindow(wnd);
+}
 
 typedef fastdelegate::FastDelegate0<bool> LOADING_EVENT;
 extern ENGINE_API xr_list<LOADING_EVENT> g_loading_events;

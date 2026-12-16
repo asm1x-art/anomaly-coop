@@ -245,8 +245,7 @@ PROTECT_API void CRenderDevice::Create()
 	clientHeight = winRect.bottom;
 	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
 	xr_clip_cursor(&winRect);
-	if (!g_coop_headless)
-		SetActiveWindow(m_hWnd);
+	xr_set_active_window(m_hWnd);
 
 	string_path fname;
 	FS.update_path(fname, "$game_data$", "shaders.xr");
