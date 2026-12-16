@@ -110,6 +110,8 @@ namespace coop
 		M_EXIT_THINGS_REQUEST = 66, // s->c, the host: u32 save id, stringZ name: the things that player's shadow holds
 		M_NPC_REPL = 68,        // s->c: a level's NPCs as the server passes them on (coop-server/src/replication.js): stringZ
 		                        // level, u16 count, per NPC u32 id, u8 kind (full, delta, same, gone), u8 seq, its data
+		M_ACK = 69,             // c->s: u32 bytes of the server's messages we have handled so far (u32 size + message each,
+		                        // wrapping), every 100 ms: the server holds states back while too many are on their way
 		M_EXIT_THINGS = 67,     // c->s, the host: u32 save id, u32 total, u32 offset, data (u16 count, u16 size and the
 		                        // state of each, as M_OBJECT_STATE)
 	};

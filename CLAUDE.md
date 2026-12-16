@@ -49,7 +49,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - STATE data keeps ids as u16 low words in the old place (scripts like utils_stpk parse STATE by offset); write/read ids there with `w_state_id`/`r_state_id` (object_id_state.h), which append the high words after the STATE fields.
 - `[object_ids] limit` (mod_system_coop.ltx) is the id range new objects get; many scripts loop `for id = 1, 65534`: replace them with `alife():max_id()` before raising it.
 - NPC states (protocol 29) are deltas against the blocks the server sent (coop_npc.cpp `g_blocks`, coop-server/src/replication.js): a game keeps them across level loads and drops them only with the connection, else a reload on the same level hides the NPCs until the next full block (`npc_keyframe_ms`).
-- The server passes states (PEER_STATE, NPCs) latest-wins on a backed-up link; anything else from the same sender drops the held ones, so a held state never comes after an event. New per-tick state messages must go through `out.state()` / be skipped when `out.backedUp()`, never plain `send`.
+- The server passes states (PEER_STATE, NPCs) latest-wins on a backed-up link; anything else from the same sender drops the held ones, so a held state never comes after an event. New per-tick state messages must go through `out.state()` / be skipped when `out.backedUp()`, never plain `send`. Backed up is judged by the game's `M_ACK` (bytes handled): the OS send buffer can hold seconds of a slow link, so `socket.writableLength` alone never sees it.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.

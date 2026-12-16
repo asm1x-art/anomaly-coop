@@ -43,6 +43,7 @@ namespace coop
 	}
 	const u32 LOG_FLUSH_INTERVAL_MS = 5000; // the log is kept in memory and written out on exit or "flush"
 	const u32 ACTOR_STATE_INTERVAL_MS = 100;
+	const u32 ACK_INTERVAL_MS = 100; // how often the server hears how much of what it sent we have handled (M_ACK)
 
 	enum EState
 	{
@@ -106,6 +107,8 @@ namespace coop
 		u32 m_last_ping = 0;
 		u32 m_last_log_flush = 0;
 		u32 m_last_actor_state = 0;
+		u32 m_last_ack = 0;
+		u32 m_handled_bytes = 0; // of what the server sent this connection, as it counts them (u32 size + message)
 		// set on the socket's thread when a pong comes: a pong left in the queue while a level loads (no frames)
 		// would count the whole load as the way there and back, and the world's clock (coop_time.cpp) adds half
 		// of it to the server's time
@@ -227,6 +230,7 @@ namespace coop
 		m_socket_error = 0;
 		m_hello_sent = false;
 		m_welcomed = false;
+		m_handled_bytes = 0;
 		m_client_id = 0;
 		m_master_id = 0;
 		m_rtt = 0;
@@ -416,6 +420,7 @@ namespace coop
 		u16 type;
 		P.r_begin(type);
 		count(g_received, g_received_bytes, type, P.B.count + sizeof(u32));
+		m_handled_bytes += P.B.count + sizeof(u32);
 
 		switch (type)
 		{
@@ -874,6 +879,16 @@ namespace coop
 			P.w_begin(M_PING);
 			P.w_u32(ping_stamp());
 			P.w_u32(rtt());
+			send(P);
+		}
+		// the server sends states only while we keep up with them (coop-server/src/replication.js): a slow link or a
+		// level loading (messages wait unhandled) gets the newest ones later instead of a queue of old ones
+		if (now - m_last_ack >= ACK_INTERVAL_MS)
+		{
+			m_last_ack = now;
+			NET_Packet P;
+			P.w_begin(M_ACK);
+			P.w_u32(m_handled_bytes);
 			send(P);
 		}
 		if (now - m_last_actor_state >= ACTOR_STATE_INTERVAL_MS)

@@ -358,12 +358,34 @@ namespace coop
 		return blend ? blend->motionID.val : NO_MOTION;
 	}
 
+	// 16 bits for what needs no more: the model's heading (wraps, read through angle_lerp) and the aim quaternions'
+	// components (-1..1, normalised again when read): 26 bytes less per stalker, and fewer words change in a fight
+	static void w_angle16(NET_Packet& P, float a)
+	{
+		P.w_s16(s16(iFloor(angle_normalize_signed(a) / PI * 32767.f + .5f)));
+	}
+
+	static float r_angle16(NET_Packet& P)
+	{
+		return float(P.r_s16()) * PI / 32767.f;
+	}
+
+	static void w_unit16(NET_Packet& P, float v)
+	{
+		P.w_s16(s16(iFloor(clampr(v, -1.f, 1.f) * 32767.f + .5f)));
+	}
+
+	static float r_unit16(NET_Packet& P)
+	{
+		return float(P.r_s16()) / 32767.f;
+	}
+
 	// an NPC's state, its block in M_NPC_STATES: where it is first (the server sends the NPCs near a player more often)
 	static void write_state(NET_Packet& P, CCustomMonster* npc)
 	{
 		P.w_vec3(npc->Position());
 		const Fmatrix& X = npc->XFORM();
-		P.w_float(atan2f(X.k.x, X.k.z));
+		w_angle16(P, atan2f(X.k.x, X.k.z));
 		const SRotation& body = npc->movement().m_body.current;
 		P.w_float(body.yaw);
 		P.w_float(body.pitch);
@@ -383,10 +405,10 @@ namespace coop
 			{
 				Fquaternion q;
 				q.set(*m);
-				P.w_float(q.x);
-				P.w_float(q.y);
-				P.w_float(q.z);
-				P.w_float(q.w);
+				w_unit16(P, q.x);
+				w_unit16(P, q.y);
+				w_unit16(P, q.z);
+				w_unit16(P, q.w);
 			}
 		}
 
@@ -475,7 +497,7 @@ namespace coop
 	static void read_state(NET_Packet& P, SNpcState& state)
 	{
 		P.r_vec3(state.position);
-		state.heading = P.r_float();
+		state.heading = r_angle16(P);
 		state.body.yaw = P.r_float();
 		state.body.pitch = P.r_float();
 		state.body.roll = 0.f;
@@ -489,10 +511,11 @@ namespace coop
 			state.sight_enabled = !!P.r_u8();
 			for (Fquaternion& q : state.aim)
 			{
-				q.x = P.r_float();
-				q.y = P.r_float();
-				q.z = P.r_float();
-				q.w = P.r_float();
+				q.x = r_unit16(P);
+				q.y = r_unit16(P);
+				q.z = r_unit16(P);
+				q.w = r_unit16(P);
+				q.normalize();
 			}
 		}
 		const u8 parts = P.r_u8();
