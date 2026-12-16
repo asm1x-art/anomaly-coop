@@ -582,6 +582,19 @@ step_4 = pickup, 5
 step_5 = save, bot
 step_6 = walk, 30, 120
 
+; a death in co-op: things picked up, the actor dies, the game goes back to its own save and on
+[coop_bot_death]
+step_1 = wait, 10
+step_2 = spawn, medkit, 2
+step_3 = pickup, 5
+step_4 = walk, 20, 30
+step_5 = die
+step_6 = wait, 20
+step_7 = walk, 20, 60
+step_8 = travel, gar_smart_terrain_3_5
+step_9 = walk, 20, 60
+step_10 = travel, esc_smart_terrain_2_12
+
 ; Cordon -> Garbage and back, walking in between
 [coop_bot_travel]
 step_1 = wait, 10
