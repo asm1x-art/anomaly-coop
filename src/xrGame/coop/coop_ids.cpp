@@ -25,6 +25,8 @@ namespace coop
 	static bool g_gave_up_waiting = false; // don't stall every spawn if the server didn't answer
 	static u32 g_entry_goal = 0;          // a new character's first entry: free ids to hold, then low_reserve again
 	static u32 g_next_usage_log = 0;      // Device.dwTimeGlobal of the next "ids taken in the world" line, 0: at once
+	static xr_set<xr_object_id> g_journal_ids; // hold_for_journal
+	static u32 g_journal_skips = 0;            // ids passed over for the journal since the hold began
 
 	// [coop_ids] in gamedata/configs/mod_system_coop.ltx
 	struct SIdSettings
@@ -151,9 +153,14 @@ namespace coop
 		for (u32 tries = server.free_ids_in_block(block); tries; --tries)
 		{
 			const xr_object_id id = server.PerformIDgenFromBlock(block);
-			if (id == NO_ID || !g_pGameLevel || !Level().Objects.net_Find(id))
+			if (id == NO_ID)
 				return id;
-			++g_held_by_level;
+			if (g_journal_ids.count(id))
+				++g_journal_skips;
+			else if (!g_pGameLevel || !Level().Objects.net_Find(id))
+				return id;
+			else
+				++g_held_by_level;
 			server.FreeID(id, Device.TimerAsync());
 		}
 		return NO_ID;
@@ -293,8 +300,23 @@ namespace coop
 		send_request(*server);
 	}
 
+	void hold_for_journal(xr_object_id id)
+	{
+		g_journal_ids.insert(id);
+	}
+
+	void release_journal_hold()
+	{
+		if (debug_mode && !g_journal_ids.empty())
+			Msg("[coop dbg] ids: %u held for the journal's spawns, %u passed over before the replay",
+			    g_journal_ids.size(), g_journal_skips);
+		g_journal_ids.clear();
+		g_journal_skips = 0;
+	}
+
 	void reset_id_blocks()
 	{
+		release_journal_hold();
 		g_blocks.clear();
 		g_request_pending = false;
 		g_server_exhausted = false;

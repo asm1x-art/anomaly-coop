@@ -78,6 +78,8 @@ namespace coop
 	LPCSTR character_community(); // "actor_<faction>" of our character as the server keeps it, "" if none
 	// this game runs the shared world or is loading it: only then do new objects take ids from leased blocks
 	bool runs_shared_world();
+	// the server took the world back to a save and this level is yet to load it: nothing it does goes to the others
+	bool world_left_behind();
 	// the world is on its way: downloaded, waiting to load, or loading (nothing else should take frames then)
 	bool world_busy();
 	bool world_downloading(); // asked for, its files and journal coming
