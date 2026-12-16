@@ -380,7 +380,8 @@ local function actor_on_first_update()
 		if f then
 			f:close()
 		end
-		if n and steps[n] and steps[n][1] == "travel" then
+		-- after a travel or a death (back to our own save: the scripts start afresh, step is 0) go on after that step
+		if n and steps[n] and (steps[n][1] == "travel" or steps[n][1] == "die") then
 			step = n
 			return next_step()
 		end
