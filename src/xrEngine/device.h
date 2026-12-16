@@ -527,11 +527,22 @@ extern ENGINE_API bool g_coop_headless;
 // not loaded. Implies g_coop_headless (hidden window, nothing drawn, fixed tick) but not the host role
 extern ENGINE_API bool g_null_render;
 // A headless game's hidden window must not take the cursor or the focus: a host or bot on the player's PC trapped the
-// player's cursor in its hidden 640x480 window
+// player's cursor in its hidden 640x480 window. A visible game doesn't clip the cursor while another program's window
+// is in front (a second client starting clipped the player's cursor to its window, PC check 2026-12-16); it clips when
+// it is activated, as before. Freeing it (rect null) always goes through: that comes as our window loses the focus
 inline void xr_clip_cursor(const RECT* rect)
 {
-	if (!g_coop_headless)
-		ClipCursor(rect);
+	if (g_coop_headless)
+		return;
+	if (rect)
+	{
+		DWORD pid = 0;
+		if (HWND front = GetForegroundWindow())
+			GetWindowThreadProcessId(front, &pid);
+		if (pid != GetCurrentProcessId())
+			return;
+	}
+	ClipCursor(rect);
 }
 
 typedef fastdelegate::FastDelegate0<bool> LOADING_EVENT;
