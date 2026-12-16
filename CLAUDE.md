@@ -81,7 +81,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - lld-link counts `main` in lazy archive members (libjpeg.lib tools) and picks the console subsystem: the generator passes `/subsystem:windows` when SubSystem is NotSet and the sources have WinMain.
 
 - No GPU (Linux server, Wine): run with `-null_render`; Wine 9's own d3d11 fails at `IDXGISwapChain3` QueryInterface. Wine needs an X display even then (DirectInput): one Xvfb for all games.
-- OpenAL without a sound card ends the game ("Can't create sound device"): set `ALSOFT_DRIVERS=null` (or `-nosound`). The default `snd_cache_size` is 512 MB of RAM: bots use 8.
+- OpenAL without a sound card ends the game ("Can't create sound device"): set `ALSOFT_DRIVERS=null` (coop-server sets it for the host, on Windows too: the null backend is in the static OpenAL Soft). Never `-nosound` for hosts, bots or stands: it stalls the script time-event queue ~10 s after load (`sound_ambient`); zero volume in user.ltx instead. The default `snd_cache_size` is 512 MB of RAM: bots use 8.
 - A fatal error early at start used to hang: the crash handler's Lua stack made the AI space via `ai()` and failed again; now skipped until the script engine exists. Under Wine `MiniDumpWriteDump` never returns: no mini dump there.
 - Crash addresses from the Linux build: `_build/linux/bin/AnomalyDX11.exe.map` (lld `/map`) + `WINEDEBUG=+seh` (`dispatch_exception ... addr=`).
 - A new worktree under /srv/cf needs its own casefold flag: `sudo mkdir <dir> && sudo chown dev: <dir> && sudo chattr +F <dir>` before `git worktree add` (only an empty dir takes +F); without it ninja stops on `xImage.cpp ... missing`.

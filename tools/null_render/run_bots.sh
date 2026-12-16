@@ -35,11 +35,12 @@ for i in $(seq 1 "$COUNT"); do
 	sed 's/^\(\$app_data_root\$[^|]*|[^|]*|[^|]*|\).*/\1 appdata_bot'"$i"'\\/' fsgame.ltx > "fsgame_bot$i.ltx"
 	mkdir -p "appdata_bot$i"
 	# the player's settings, plus what a bot needs: no key to start, always active, a small sound cache (the
-	# default 512 MB is half of a bot's memory)
+	# default 512 MB is half of a bot's memory), sound on but at zero volume (never -nosound: it stalls the script
+	# time events ~10 s after load)
 	u="appdata_bot$i/user.ltx"
 	[ -f "$u" ] || { [ -f appdata/user.ltx ] && cp appdata/user.ltx "$u" || : > "$u"; }
-	sed -i '/^\(snd_cache_size\|g_always_active\|keypress_on_start\) /d' "$u"
-	printf 'snd_cache_size 8\ng_always_active on\nkeypress_on_start off\n' >> "$u"
+	sed -i '/^\(snd_cache_size\|g_always_active\|keypress_on_start\|snd_volume_eff\|snd_volume_music\) /d' "$u"
+	printf 'snd_cache_size 8\ng_always_active on\nkeypress_on_start off\nsnd_volume_eff 0\nsnd_volume_music 0\n' >> "$u"
 	: > "appdata_bot$i/coop_bot_status.txt"
 	# -coop_connect last: it takes the words after it (address, name)
 	wine "$b/AnomalyDX11.exe" -fsltx "fsgame_bot$i.ltx" -null_render -coop_bot "$SCENARIO" -coop_auto \

@@ -20,7 +20,9 @@ export function startHost({ gameDir, exe, args = '', port, secret, events, log =
   const exePath = path.resolve(gameDir, process.platform === 'win32' ? exe : exe.replaceAll('\\', '/')); // the default is bin\AnomalyDX11.exe
   // -coop_connect last: it takes the words after it (coop_connect <host>[:port] [name])
   // -silent_error_mode: a crash ends it, with a report but no window to answer (the engine's own errors end it too)
-  const argv = ['-coop_host', secret, '-nosound', '-silent_error_mode', ...splitArgs(args), '-coop_connect',
+  // no -nosound: without the sound system the script time-event queue stalls ~10 s after load (sound_ambient), the
+  // sound goes to OpenAL's null device instead (ALSOFT_DRIVERS=null, works without a sound card on Windows and Linux)
+  const argv = ['-coop_host', secret, '-silent_error_mode', ...splitArgs(args), '-coop_connect',
     `127.0.0.1:${port}`, HOST_NAME];
   let child = null;
   let startedAt = 0;
@@ -34,7 +36,8 @@ export function startHost({ gameDir, exe, args = '', port, secret, events, log =
     gaveUp = false;
     // on Linux the game runs through Wine; its display and prefix come from the environment (DISPLAY, WINEPREFIX)
     const [cmd, cmdArgs] = process.platform === 'win32' ? [exePath, argv] : ['wine', [exePath, ...argv]];
-    child = spawn(cmd, cmdArgs, { cwd: path.dirname(exePath), stdio: 'ignore', windowsHide: true });
+    child = spawn(cmd, cmdArgs, { cwd: path.dirname(exePath), stdio: 'ignore', windowsHide: true,
+      env: { ...process.env, ALSOFT_DRIVERS: process.env.ALSOFT_DRIVERS || 'null' } });
     startedAt = Date.now();
     log(`host: started ${exePath} (pid ${child.pid})`);
     const self = child;
