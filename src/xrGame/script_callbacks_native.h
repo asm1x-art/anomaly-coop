@@ -19,6 +19,8 @@
 
 #include <vector>
 #include <algorithm>
+#include <atomic>
+#include <cstring>
 
 namespace script_callbacks_native
 {
@@ -43,6 +45,28 @@ namespace script_callbacks_native
 	{
 		static char key;
 		return &key;
+	}
+
+	// Callbacks whose listener count the engine reads without touching Lua (bullet callbacks run in the second
+	// frame thread, mtBullets): kept up to date by bind/changed on the script thread; -1 = unknown.
+	struct watched_t
+	{
+		const char* name;
+		std::atomic<int> count;
+	};
+	inline watched_t* watched()
+	{
+		static watched_t w[] = {{"bullet_on_init", {-1}}, {"bullet_on_update", {-1}}, {"bullet_on_impact", {-1}},
+		                        {"bullet_on_remove", {-1}}, {nullptr, {-1}}};
+		return w;
+	}
+	inline watched_t* find_watched(const char* name)
+	{
+		if (name)
+			for (watched_t* w = watched(); w->name; ++w)
+				if (!strcmp(w->name, name))
+					return w;
+		return nullptr;
 	}
 
 	// entry = { [1] = intercepts[name], [2] = sorted listener array or false }
@@ -166,6 +190,17 @@ namespace script_callbacks_native
 		return 0;
 	}
 
+	inline int count_at(lua_State* L, int cbt, int name_idx);
+
+	// recounts a watched callback (name at name_idx) after bind/changed
+	inline void update_watched(lua_State* L, int name_idx)
+	{
+		if (lua_type(L, name_idx) != LUA_TSTRING)
+			return;
+		if (watched_t* w = find_watched(lua_tostring(L, name_idx)))
+			w->count.store(count_at(L, lua_upvalueindex(1), name_idx));
+	}
+
 	// xr_callbacks.bind(name, intercept_table or nil)
 	inline int l_bind(lua_State* L)
 	{
@@ -184,6 +219,7 @@ namespace script_callbacks_native
 		else
 			lua_pushnil(L);
 		lua_rawset(L, lua_upvalueindex(1));
+		update_watched(L, 1);
 		return 0;
 	}
 
@@ -191,12 +227,15 @@ namespace script_callbacks_native
 	inline int l_changed(lua_State* L)
 	{
 		lua_settop(L, 1);
+		lua_pushvalue(L, 1);
 		lua_rawget(L, lua_upvalueindex(1));
 		if (lua_istable(L, -1))
 		{
 			lua_pushboolean(L, 0);
 			lua_rawseti(L, -2, ENTRY_LIST);
 		}
+		lua_settop(L, 1);
+		update_watched(L, 1);
 		return 0;
 	}
 
@@ -232,26 +271,18 @@ namespace script_callbacks_native
 		return 1;
 	}
 
-	// For the engine: listeners of `name`, -1 when the callback or the native registry does not exist.
-	inline int listener_count(lua_State* L, const char* name)
+	// For the engine, any thread: listeners of a watched callback, -1 when unknown (not watched, not bound yet).
+	inline int watched_count(const char* name)
 	{
-		const int top = lua_gettop(L);
-		lua_pushlightuserdata(L, registry_key());
-		lua_rawget(L, LUA_REGISTRYINDEX);
-		if (!lua_istable(L, -1))
-		{
-			lua_settop(L, top);
-			return -1;
-		}
-		lua_pushstring(L, name);
-		const int n = count_at(L, top + 1, top + 2);
-		lua_settop(L, top);
-		return n;
+		watched_t* w = find_watched(name);
+		return w ? w->count.load() : -1;
 	}
 
 	// Creates the registry table and the functions; leaves the global table `xr_callbacks` on the stack.
 	inline void open(lua_State* L)
 	{
+		for (watched_t* w = watched(); w->name; ++w)
+			w->count.store(-1); // a fresh state: unknown until axr_main binds
 		lua_pushlightuserdata(L, registry_key());
 		lua_newtable(L);
 		lua_rawset(L, LUA_REGISTRYINDEX);

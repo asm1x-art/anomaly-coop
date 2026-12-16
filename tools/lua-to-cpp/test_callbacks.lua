@@ -192,6 +192,20 @@ do
 	print("5. profiling: same order, hook called per listener")
 end
 
+-- 5b. listener counts the engine reads without Lua (bullet callbacks, second frame thread)
+do
+	check(harness_watched("bullet_on_update") == -1, "watched count unknown before the callback exists")
+	axr.callback_add("bullet_on_update")
+	check(harness_watched("bullet_on_update") == 0, "watched count 0 after callback_add")
+	local f = function() end
+	axr.callback_set("bullet_on_update", f)
+	check(harness_watched("bullet_on_update") == 1, "watched count 1 after callback_set")
+	axr.callback_unset("bullet_on_update", f)
+	check(harness_watched("bullet_on_update") == 0, "watched count 0 after callback_unset")
+	check(harness_watched("actor_on_update") == -1, "not watched: -1")
+	print("5b. watched listener counts follow callback_add/set/unset")
+end
+
 -- 6. benchmark: actor_on_update-like (70 listeners), npc_on_update-like (1), bullet_on_update-like (0)
 do
 	local sink = 0

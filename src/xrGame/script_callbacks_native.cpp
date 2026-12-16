@@ -342,9 +342,7 @@ namespace script_callbacks_native
 
 	bool unused(const char* name)
 	{
-		if (!g_skip_unused)
-			return false;
-		lua_State* L = script_lua();
-		return L && listener_count(L, name) == 0;
+		// no Lua here: the bullet manager calls this from the second frame thread (mtBullets)
+		return g_skip_unused && watched_count(name) == 0;
 	}
 }

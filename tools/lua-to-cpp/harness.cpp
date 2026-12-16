@@ -69,6 +69,12 @@ static int l_set_profiling(lua_State* L)
 	return 0;
 }
 
+static int l_watched(lua_State* L)
+{
+	lua_pushinteger(L, script_callbacks_native::watched_count(luaL_checkstring(L, 1)));
+	return 1;
+}
+
 static int l_profiled(lua_State* L)
 {
 	lua_pushnumber(L, (lua_Number)g_profiled_calls);
@@ -99,6 +105,7 @@ int main(int argc, char** argv)
 	lua_register(L, "harness_clock", l_clock);
 	lua_register(L, "harness_set_profiling", l_set_profiling);
 	lua_register(L, "harness_profiled_calls", l_profiled);
+	lua_register(L, "harness_watched", l_watched);
 
 	lua_newtable(L);
 	for (int i = 2; i < argc; ++i)
