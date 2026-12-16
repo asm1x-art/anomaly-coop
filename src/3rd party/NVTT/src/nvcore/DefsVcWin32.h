@@ -34,8 +34,10 @@
 #define restrict
 #endif
 
-// Ignore gcc attributes.
+// Ignore gcc attributes (clang-cl has them, and its intrinsic headers need them).
+#ifndef __clang__
 #define __attribute__(X)
+#endif
 
 #if !defined __FUNC__
 #define __FUNC__ __FUNCTION__ 

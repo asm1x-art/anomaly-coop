@@ -35,6 +35,9 @@ namespace
 
     static constexpr auto crc32_table = generate_crc32_lookup_table();
 
+#if defined(__clang__) // clang-cl: SSE4.2 intrinsics need the target feature (called only after a CPUID check)
+    __attribute__((target("sse4.2")))
+#endif
     u32 crc32_sse42(const void* P, u32 len, u32 starting_crc = ~0u) noexcept
     {
         const u8* buffer = static_cast<const u8*>(P);

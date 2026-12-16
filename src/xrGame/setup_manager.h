@@ -17,7 +17,7 @@ template <
 >
 class CSetupManager
 {
-private:
+protected: // was private: CSightManager uses setup_actions (MSVC skips the access check)
 	typedef std::pair<_action_id_type, _action_type*> setup_pair;
 	typedef xr_vector<setup_pair> setup_actions;
 

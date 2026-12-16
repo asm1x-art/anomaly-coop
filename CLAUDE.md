@@ -46,6 +46,23 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - An anomaly zone made by `alife_create` alone has no shape and crashes in `CCustomZone::CalcDistanceTo`. Give it a shape via `utils_stpk.get_anom_zone_data` / `set_anom_zone_data` (as `bind_anomaly_field.dyn_anomalies_spawn`), outside `coop.begin_shared`.
 - After a crash Anomaly writes `fatal_ctd_save_N` as the newest save: don't load it, load the last real save.
 
+## Linux build (dev server, clang-cl + lld-link)
+- Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
+- The repo and the xwin SDK must sit on a case-insensitive file system (ext4 casefold volume /srv/cf): sources include `PSAPI.h`, `StdAfx.h` etc.; xwin case symlinks collide on casefold, so splat with `--disable-symlinks --copy`.
+- clang typo correction turns MSVC-style dependent-base types (`const_reference` in xr_vector) into `std::is_reference`: build with `/clang:-fno-spell-checking`.
+- `or`/`and` used as method names (_flags): needs `/permissive` (no C++ operator names) for projects without ConformanceMode.
+- Release code requires `_CPPUNWIND` undefined (xrCore.h) but 3rd-party headers use try/throw: projects with ExceptionHandling=false build with `/EHsc /U_CPPUNWIND`.
+- MSVC-only constructs fixed in source: pointer `> 0` compares, temporaries bound to non-const refs, copy-init through two conversions, member specialisations without `template<>`, explicit instantiation of std:: templates inside another namespace, SSE4.2 intrinsics without the target attribute.
+- PCH: a `/Yu` file whose `#include "stdafx.h"` does not reach the creator's header (xrPhysics/tri-colliderknoopc, dcylinder) is built without the PCH plus `/I<creator dir>` (the generator does it); with the PCH clang hangs for minutes.
+- clang `-fms-compatibility` still wants `typename` in most dependent declarations (`xr_vector<T>::iterator I = ...`, `X i = ..., e = ...`), `::template` before dependent member templates (`CHelper<T>::template f<...>`, `Foo<_vertex>::template _vertex` as template template argument) and `template<>` before members of specialisations (`class_exporter<Fvector>::script_register`, mixed_delegate macro).
+- Errors clang only demotes by flag: `-Wno-invalid-token-paste` (`a ## [`), `-Wno-address-of-temporary`. Never demote `-Wnon-pod-varargs`: clang then emits a trap; pass `shared_str` to printf-style calls via `.c_str()`.
+- clang 22 rejects out-of-range enum constants in constant expressions even with `-Wno-enum-constexpr-conversion` (tbb `kind_type(bound+1)`): give the enum a fixed underlying type.
+- Windows resolves `..` in include paths lexically: `"../../script_game_object.h"` works through the non-existent /I dir `xrGame/OpenAutomate/inc`; the generator creates missing /I dirs. Windows also ignores trailing spaces in `#include "x.h "` (fixed in source).
+- NVTT `DefsVcWin32.h` defines `__attribute__(X)` away, which breaks clang's own intrinsic headers: kept under `#ifndef __clang__`.
+- MSVC deduces `class_<Derived>::def_readonly(&Derived::base_member)`; clang needs the base-member overloads added to luabind `class.hpp` (under `__clang__`).
+- `IC` functions defined in a .cpp and called from other TUs link under MSVC only because it leaves an out-of-line copy; clang inlines them all (CVisualMemoryManager::current_state/mask, CALifeMonsterBrain::smart_terrain: IC dropped). Same for templates defined in a .cpp (dx10StateCache::ClearStateArray: explicit instantiation).
+- lld-link counts `main` in lazy archive members (libjpeg.lib tools) and picks the console subsystem: the generator passes `/subsystem:windows` when SubSystem is NotSet and the sources have WinMain.
+
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
 - Engine self-test: `tools/coop_selftest.script`, copied into the game and run with `-coop_selftest`.
