@@ -282,7 +282,9 @@ actions.console = {
 }
 
 -- die: the bot's actor dies (a death in co-op: back to our own save, the world loaded again, our things put back); the
--- scenario goes on with the next step once the actor is there again
+-- scenario goes on with the next step once the actor is there again. With other players on the level the actor is
+-- only downed (coop_death, downed_time): the step waits until it dies for real (back to our save: the resume file) or
+-- is helped up, instead of walking and travelling while down
 actions.die = {
 	start = function()
 		status("die")
@@ -292,7 +294,25 @@ actions.die = {
 			f:close()
 		end
 		db.actor:kill(db.actor)
-		return nil
+		return {}
+	end,
+	update = function(st)
+		if time_global() - started_at < 2000 then
+			return false
+		end
+		local downed = coop_death and coop_death.is_downed and coop_death.is_downed()
+		if downed and not st.downed then
+			st.downed = true
+			status("die: downed, waiting")
+		end
+		return db.actor:alive() and not downed
+	end,
+	finish = function(st)
+		local f = io.open(getFS():update_path("$app_data_root$", "coop_bot_resume.txt"), "w") -- not resumed later
+		if f then
+			f:close()
+		end
+		return st.downed and "helped up" or "alive"
 	end,
 }
 
