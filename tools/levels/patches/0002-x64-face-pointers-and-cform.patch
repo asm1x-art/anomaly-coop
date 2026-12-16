@@ -1,0 +1,221 @@
+diff --git a/xray/utils/xrAI/compiler_load.cpp b/xray/utils/xrAI/compiler_load.cpp
+index 7250bbb..b14dcfc 100644
+--- a/xray/utils/xrAI/compiler_load.cpp
++++ b/xray/utils/xrAI/compiler_load.cpp
+@@ -74,19 +74,9 @@ void xrLoad(LPCSTR name, bool draft_mode)
+ 			R_ASSERT			(CFORM_CURRENT_VERSION==H.version);
+ 
+ 			Fvector*	verts	= (Fvector*)fs->pointer();
+-#ifdef _WIN64
+-			CDB::TRI_Build*	build_tris = (CDB::TRI_Build*)(verts + H.vertcount);
+-			auto tris = std::make_unique<CDB::TRI[]>(H.facecount);
+-			for (u32 i = 0; i != H.facecount; i++)
+-			{
+-				memcpy(tris[i].verts, build_tris[i].verts, sizeof(tris[i].verts));
+-				tris[i].dummy = build_tris[i].dummy_low;
+-			}
+-			Level.build(verts, H.vertcount, tris.get(), H.facecount);
+-#else
++			// xrLC writes CDB::TRI (16 bytes, x86 and x64 alike); the x64 branch here read 24-byte TRI_Build
+ 			CDB::TRI*	tris = (CDB::TRI*)(verts + H.vertcount);
+ 			Level.build(verts, H.vertcount, tris, H.facecount);
+-#endif
+ 			Level.syncronize	();
+ 			Msg("* Level CFORM: %dK",Level.memory()/1024);
+ 
+diff --git a/xray/utils/xrLC/xrBuildRapidModel.cpp b/xray/utils/xrLC/xrBuildRapidModel.cpp
+index 4d0fbe7..de8cd7e 100644
+--- a/xray/utils/xrLC/xrBuildRapidModel.cpp
++++ b/xray/utils/xrLC/xrBuildRapidModel.cpp
+@@ -1,6 +1,7 @@
+ #include "stdafx.h"
+ //#include "cl_collector.h"
+ #include "build.h"
++#include "../xrLC_Light/base_face_ptr.h"
+ #include "../xrLC_Light/xrMU_Model.h"
+ #include "../xrLC_Light/xrMU_Model_Reference.h"
+ 
+@@ -92,7 +93,7 @@ void CBuild::BuildRapid		(BOOL bSaveForOtherCompilers)
+ 		if (!bAlready) 
+ 		{
+ 			F->flags.bProcessed	= true;
+-			CL.add_face_D		( F->v[0]->P,F->v[1]->P,F->v[2]->P, *((u32*)&F), F->sm_group );
++			CL.add_face_D		( F->v[0]->P,F->v[1]->P,F->v[2]->P, face_ptr_to_dummy(F), F->sm_group );
+ 		}
+ 	}
+ 
+@@ -134,7 +135,7 @@ void CBuild::BuildRapid		(BOOL bSaveForOtherCompilers)
+ 		// Prepare faces
+ 		for (u32 k=0; k<CL.getTS(); k++){
+ 			CDB::TRI& T			= CL.getT( k );
+-			base_Face* F		= (base_Face*)(*((void**)&T.dummy));
++			base_Face* F		= face_dummy_to_ptr(T.dummy);
+ 			b_rc_face& cf		= rc_faces[k];
+ 			cf.dwMaterial		= F->dwMaterial;
+ 			cf.dwMaterialGame	= F->dwMaterialGame;
+diff --git a/xray/utils/xrLC/xrPhase_GI.cpp b/xray/utils/xrLC/xrPhase_GI.cpp
+index 65a3085..4f853f0 100644
+--- a/xray/utils/xrLC/xrPhase_GI.cpp
++++ b/xray/utils/xrLC/xrPhase_GI.cpp
+@@ -1,6 +1,7 @@
+ #include "stdafx.h"
+ #include "xrHemisphere.h"
+ #include "build.h"
++#include "../xrLC_Light/base_face_ptr.h"
+ 
+ #include "../xrlc_light/xrThread.h"
+ #include "../xrLC_Light/xrLC_GlobalData.h"
+@@ -32,7 +33,7 @@ static Fvector		GetPixel_7x7		(CDB::RESULT& rpinf)
+ 
+ 	// Access to texture
+ 	CDB::TRI& clT										= lc_global_data()->RCAST_Model()->get_tris()[rpinf.id];
+-	base_Face* F										= (base_Face*)(*((void**)&clT.dummy));
++	base_Face* F										= face_dummy_to_ptr(clT.dummy);
+ 	if (0==F)											return R;
+ 	const Shader_xrLC&	SH								= F->Shader();
+ 	if (!SH.flags.bLIGHT_CastShadow)					return R;
+diff --git a/xray/utils/xrLC_Light/base_face_ptr.h b/xray/utils/xrLC_Light/base_face_ptr.h
+new file mode 100644
+index 0000000..6407cec
+--- /dev/null
++++ b/xray/utils/xrLC_Light/base_face_ptr.h
+@@ -0,0 +1,8 @@
++#pragma once
++// CDB::TRI::dummy (u32) carries the base_Face* of a triangle through the ray-cast and collision models.
++// On x86 it is the pointer itself; on x64 a pointer does not fit, and reading 8 bytes from &dummy took the
++// next triangle's first vertex index as the upper half (a crash as soon as faces live above 4 GB, as under
++// Wine). On x64 the dummy is an index into a table of the faces handed out here.
++class base_Face;
++XRLC_LIGHT_API u32			face_ptr_to_dummy	(const base_Face* F);
++XRLC_LIGHT_API base_Face*	face_dummy_to_ptr	(u32 dummy);
+diff --git a/xray/utils/xrLC_Light/global_calculation_data.cpp b/xray/utils/xrLC_Light/global_calculation_data.cpp
+index a159472..61a3d94 100644
+--- a/xray/utils/xrLC_Light/global_calculation_data.cpp
++++ b/xray/utils/xrLC_Light/global_calculation_data.cpp
+@@ -41,18 +41,9 @@ void global_claculation_data::xrLoad()
+ 		R_ASSERT			(CFORM_CURRENT_VERSION==H.version);
+ 		
+ 		Fvector*	verts	= (Fvector*)fs->pointer();
+-#ifdef _WIN64
+-		CDB::TRI_Build*	build_tris	= (CDB::TRI_Build*)(verts+H.vertcount);
+-		auto tris = std::make_unique<CDB::TRI[]>(H.facecount);
+-		for (u32 i = 0; i != H.facecount; i++) {
+-			memcpy(tris[i].verts, build_tris[i].verts, sizeof(tris[i].verts));
+-			tris[i].dummy = build_tris[i].dummy_low;
+-		}
+-		RCAST_Model.build(verts, H.vertcount, tris.get(), H.facecount);
+-#else
++		// xrLC writes CDB::TRI (16 bytes, x86 and x64 alike); the x64 branch here read 24-byte TRI_Build
+ 		CDB::TRI*	tris = (CDB::TRI*)(verts + H.vertcount);
+ 		RCAST_Model.build(verts, H.vertcount, tris, H.facecount);
+-#endif
+ 		Msg("* Level CFORM: %dK",RCAST_Model.memory()/1024);
+ 
+ 		g_rc_faces.resize	(H.facecount);
+diff --git a/xray/utils/xrLC_Light/xrDeflectorLight.cpp b/xray/utils/xrLC_Light/xrDeflectorLight.cpp
+index 3114d5a..5011509 100644
+--- a/xray/utils/xrLC_Light/xrDeflectorLight.cpp
++++ b/xray/utils/xrLC_Light/xrDeflectorLight.cpp
+@@ -1,6 +1,7 @@
+ #include "stdafx.h"
+ 
+ #include "xrdeflector.h"
++#include "base_face_ptr.h"
+ //#include "build.h"
+ #include "cl_intersect.h"
+ #include "xrlc_globaldata.h"
+@@ -361,7 +362,7 @@ float getLastRP_Scale(CDB::COLLIDER* DB, CDB::MODEL* MDL, R_Light& L, Face* skip
+ 
+ 			// Access to texture
+ 			CDB::TRI& clT										= MDL->get_tris()[rpinf.id];
+-			base_Face* F										= (base_Face*)(*((void**)&clT.dummy));
++			base_Face* F										= face_dummy_to_ptr(clT.dummy);
+ 			if (0==F)											continue;
+ 			if (skip==F)										continue;
+ 
+diff --git a/xray/utils/xrLC_Light/xrLC_GlobalData.cpp b/xray/utils/xrLC_Light/xrLC_GlobalData.cpp
+index b8e108b..e94898b 100644
+--- a/xray/utils/xrLC_Light/xrLC_GlobalData.cpp
++++ b/xray/utils/xrLC_Light/xrLC_GlobalData.cpp
+@@ -9,6 +9,7 @@
+ #include "xrmu_model.h"
+ #include "xrmu_model_reference.h"
+ #include "../../xrcdb/xrcdb.h"
++#include "base_face_ptr.h"
+ 
+ bool g_using_smooth_groups = true;
+ bool g_smooth_groups_by_faces = false;
+@@ -172,14 +173,50 @@ void		xrLC_GlobalData	::				initialize		()
+ 
+ //*((u32*)&F)
+ 
+-base_Face* convert_nax( u32 dummy )
++#ifdef _WIN64
++// two-level table: blocks never move once allocated, so readers (lighting threads) need no lock
++static const u32		face_ptr_block_bits	= 16;
++static const u32		face_ptr_block_size	= 1u << face_ptr_block_bits;
++static base_Face**		face_ptr_blocks[1u << (32 - face_ptr_block_bits)];
++static u32				face_ptr_count		= 0;
++static xrCriticalSection	face_ptr_lock;
++
++u32 face_ptr_to_dummy( const base_Face* F )
++{
++	face_ptr_lock.Enter		();
++	u32 id					= face_ptr_count++;
++	base_Face**& block		= face_ptr_blocks[id >> face_ptr_block_bits];
++	if (!block)
++		block				= xr_alloc<base_Face*>(face_ptr_block_size);
++	block[id & (face_ptr_block_size - 1)] = const_cast<base_Face*>(F);
++	face_ptr_lock.Leave		();
++	return					id;
++}
++
++base_Face* face_dummy_to_ptr( u32 dummy )
++{
++	return face_ptr_blocks[dummy >> face_ptr_block_bits][dummy & (face_ptr_block_size - 1)];
++}
++#else
++u32 face_ptr_to_dummy( const base_Face* F )
++{
++	return *((u32*)&F);
++}
++
++base_Face* face_dummy_to_ptr( u32 dummy )
+ {
+ 	return (base_Face*)(*((void**)&dummy));
+ }
++#endif
++
++base_Face* convert_nax( u32 dummy )
++{
++	return face_dummy_to_ptr( dummy );
++}
+ 
+ u32 convert_nax( base_Face* F )
+ {
+-	return *((u32*)&F);
++	return face_ptr_to_dummy( F );
+ }
+ 
+ void write( IWriter	&w, const CDB::TRI &tri )
+diff --git a/xray/utils/xrLC_Light/xrMU_Model_export_cform_rcast.cpp b/xray/utils/xrLC_Light/xrMU_Model_export_cform_rcast.cpp
+index abcfbf9..002156d 100644
+--- a/xray/utils/xrLC_Light/xrMU_Model_export_cform_rcast.cpp
++++ b/xray/utils/xrLC_Light/xrMU_Model_export_cform_rcast.cpp
+@@ -1,6 +1,7 @@
+ #include "stdafx.h"
+ #include "xrMU_Model.h"
+ #include "xrMU_Model_Reference.h"
++#include "base_face_ptr.h"
+ 
+ #include "../../xrcdb/xrcdb.h"
+ #include "../shader_xrlc.h"
+@@ -49,7 +50,7 @@ void xrMU_Model::export_cform_rcast	(CDB::CollectorPacked& CL, Fmatrix& xform)
+ 			xform.transform_tiny	(P[0],F->v[0]->P);
+ 			xform.transform_tiny	(P[1],F->v[1]->P);
+ 			xform.transform_tiny	(P[2],F->v[2]->P);
+-			CL.add_face_D			(P[0],P[1],P[2],*((u32*)&F), F->sm_group );//
++			CL.add_face_D			(P[0],P[1],P[2],face_ptr_to_dummy(F), F->sm_group );//
+ 		}
+ 	}
+ }

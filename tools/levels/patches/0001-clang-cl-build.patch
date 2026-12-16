@@ -1,0 +1,683 @@
+diff --git a/3rd party/DxErr/src/dxerr.cpp b/3rd party/DxErr/src/dxerr.cpp
+index b21d159..81ea359 100644
+--- a/3rd party/DxErr/src/dxerr.cpp	
++++ b/3rd party/DxErr/src/dxerr.cpp	
+@@ -176,7 +176,9 @@ void WINAPI DXGetErrorDescriptionA( _In_ HRESULT hr, _Out_cap_(count) CHAR* desc
+ HRESULT WINAPI DXTraceW( _In_z_ const WCHAR* strFile, _In_ DWORD dwLine, _In_ HRESULT hr,
+                          _In_opt_ const WCHAR* strMsg, _In_ bool bPopMsgBox )
+ {
+-#define DX_STR_WRAP(...) L##__VA_ARGS__
++// L"" and the literals after it concatenate to a wide string; L##__VA_ARGS__ pasted L onto the macro name
++// STR_FMT_SPEC under clang (LSTR_FMT_SPEC), MSVC expanded it first
++#define DX_STR_WRAP(...) L"" __VA_ARGS__
+ #define DX_CHAR WCHAR
+ #define DX_SPRINTF_S swprintf_s
+ #define DX_STRCPY_S wcscpy_s
+diff --git a/xray/Include/xrRender/FactoryPtr.h b/xray/Include/xrRender/FactoryPtr.h
+index a5a4cd3..576c1b2 100644
+--- a/xray/Include/xrRender/FactoryPtr.h
++++ b/xray/Include/xrRender/FactoryPtr.h
+@@ -6,11 +6,11 @@
+ #include "../../Include/xrAPI/xrAPI.h"
+ 
+ #define FACTORY_PTR_INSTANCIATE(Class) \
+-	inline void FactoryPtr<I##Class>::CreateObject(void) \
++	template <> inline void FactoryPtr<I##Class>::CreateObject(void) \
+ { \
+ 	m_pObject = RenderFactory->Create##Class(); \
+ } \
+-	inline void FactoryPtr<I##Class>::DestroyObject(void) \
++	template <> inline void FactoryPtr<I##Class>::DestroyObject(void) \
+ { \
+ 	RenderFactory->Destroy##Class(m_pObject); \
+ 	m_pObject = NULL; \
+diff --git a/xray/common/NvMender2003/NVMeshMender.cpp b/xray/common/NvMender2003/NVMeshMender.cpp
+index fd5909e..4bf01c0 100644
+--- a/xray/common/NvMender2003/NVMeshMender.cpp
++++ b/xray/common/NvMender2003/NVMeshMender.cpp
+@@ -214,7 +214,8 @@ void MeshMender::ProcessNormals(TriangleList& possibleNeighbors,
+ 
+ 
+ 		//reset each triangle to prepare for smoothing group building
+-		for( unsigned int i = 0; i < possibleNeighbors.size(); ++i )
++		unsigned int i; // used by the loops below (MSVC /Zc:forScope- kept it alive)
++		for( i = 0; i < possibleNeighbors.size(); ++i )
+ 		{
+ 			m_Triangles[ possibleNeighbors[i] ].Reset();
+ 		}
+@@ -313,7 +314,8 @@ void MeshMender::ProcessTangents(TriangleList& possibleNeighbors,
+ 
+ 
+ 		//reset each triangle to prepare for smoothing group building
+-		for(unsigned int i =0; i < possibleNeighbors.size(); ++i)
++		unsigned int i; // used by the loops below (MSVC /Zc:forScope- kept it alive)
++		for(i =0; i < possibleNeighbors.size(); ++i)
+ 		{
+ 			m_Triangles[ possibleNeighbors[i] ].Reset();
+ 		}
+@@ -410,7 +412,8 @@ void MeshMender::ProcessBinormals(TriangleList& possibleNeighbors,
+ 
+ 
+ 		//reset each triangle to prepare for smoothing group building
+-		for(unsigned int i =0; i < possibleNeighbors.size(); ++i )
++		unsigned int i; // used by the loops below (MSVC /Zc:forScope- kept it alive)
++		for(i =0; i < possibleNeighbors.size(); ++i )
+ 		{
+ 			m_Triangles[ possibleNeighbors[i] ].Reset();
+ 		}
+diff --git a/xray/utils/xrDXT/Image_DXTC.cpp b/xray/utils/xrDXT/Image_DXTC.cpp
+index 9ff9153..f505f7c 100644
+--- a/xray/utils/xrDXT/Image_DXTC.cpp
++++ b/xray/utils/xrDXT/Image_DXTC.cpp
+@@ -1564,7 +1564,7 @@ inline void GetColorBlockColors_m1( DXTColBlock * pBlock, Color8888 * col_0, Col
+ //-----------------------------------------------------------------------------
+ WORD GetNumberOfBits( DWORD dwMask )
+ {
+-    for( WORD wBits = 0; dwMask; wBits++ )
++    WORD wBits; for( wBits = 0; dwMask; wBits++ )
+         dwMask = dwMask & ( dwMask - 1 );  
+ 
+     return wBits;
+diff --git a/xray/utils/xrLC/OGF_Face.cpp b/xray/utils/xrLC/OGF_Face.cpp
+index e26f3be..a30bdb0 100644
+--- a/xray/utils/xrLC/OGF_Face.cpp
++++ b/xray/utils/xrLC/OGF_Face.cpp
+@@ -68,9 +68,10 @@ void OGF::x_BuildFace	(OGF_Vertex& V1, OGF_Vertex& V2, OGF_Vertex& V3, bool _tc_
+ 	if (_tc_)	return	;	// make empty-list for stuff that has relevant TCs
+ 	x_face	F;
+ 	u32		VertCount	= (u32)fast_path_data.vertices.size();
+-	F.v[0]	= x_BuildVertex(x_vertex(V1));
+-	F.v[1]	= x_BuildVertex(x_vertex(V2));
+-	F.v[2]	= x_BuildVertex(x_vertex(V3));
++	x_vertex X1(V1), X2(V2), X3(V3);	// named: a temporary does not bind to x_BuildVertex(x_vertex&)
++	F.v[0]	= x_BuildVertex(X1);
++	F.v[1]	= x_BuildVertex(X2);
++	F.v[2]	= x_BuildVertex(X3);
+ 	if (!F.Degenerate()) {
+ 		fast_path_data.faces.push_back(F);
+ 	} else {
+diff --git a/xray/utils/xrLC/xrOptimizeCFORM_qslim.cpp b/xray/utils/xrLC/xrOptimizeCFORM_qslim.cpp
+index 9379e4e..b8f7563 100644
+--- a/xray/utils/xrLC/xrOptimizeCFORM_qslim.cpp
++++ b/xray/utils/xrLC/xrOptimizeCFORM_qslim.cpp
+@@ -104,7 +104,7 @@ void SimplifyCFORM		(CDB::CollectorPacked& CL)
+ 
+ 	// constraint material&sector vertex
+ 	Ivector2 f_rm[3]={{0,1}, {1,2}, {2,0}};
+-	for (f_idx=0; f_idx<slim->valid_faces; f_idx++){
++	for (u32 f_idx=0; f_idx<slim->valid_faces; f_idx++){
+ 		if (mdl->face_is_valid(f_idx)){
+ 			MxFace& base_f				= mdl->face(f_idx);
+ 			for (u32 edge_idx=0; edge_idx<3; edge_idx++){
+@@ -152,7 +152,7 @@ void SimplifyCFORM		(CDB::CollectorPacked& CL)
+ 	mdl->compact_vertices	();
+ 
+ 	// rebuild CDB
+-	for (f_idx=0; f_idx<mdl->face_count(); f_idx++){
++	for (u32 f_idx=0; f_idx<mdl->face_count(); f_idx++){
+ 		if (mdl->face_is_valid(f_idx)){
+ 			MxFace& F		= mdl->face(f_idx);
+ 			face_props& FP	= FPs[f_idx];
+diff --git a/xray/utils/xrLC_Light/MeshStructure.h b/xray/utils/xrLC_Light/MeshStructure.h
+index 4f61440..44d5888 100644
+--- a/xray/utils/xrLC_Light/MeshStructure.h
++++ b/xray/utils/xrLC_Light/MeshStructure.h
+@@ -322,7 +322,7 @@ IC void isolate_vertices(BOOL bProgress, xr_vector<typeVertex*> &vertices )
+ 	}
+ 	VERIFY( verts_old == vertices.size() );
+ 
+-	xr_vector<typeVertex*>::iterator	_end	= std::remove	(vertices.begin(),vertices.end(),(typeVertex*)0);
++	typename xr_vector<typeVertex*>::iterator	_end	= std::remove	(vertices.begin(),vertices.end(),(typeVertex*)0);
+ 
+ /*
+ 	remove_pred<typeVertex> rp;
+diff --git a/xray/utils/xrLC_Light/mu_model_face.cpp b/xray/utils/xrLC_Light/mu_model_face.cpp
+index f8d58f5..a8dfbd7 100644
+--- a/xray/utils/xrLC_Light/mu_model_face.cpp
++++ b/xray/utils/xrLC_Light/mu_model_face.cpp
+@@ -12,13 +12,13 @@
+ poolSS<_vertex,8*1024>	&mu_vertices_pool();
+ poolSS<_face,8*1024>	&mu_faces_pool();
+ 
+-Tface<data_vertex>::Tface()
++template <> Tface<data_vertex>::Tface()
+ {}
+ 
+-Tvertex<data_vertex>::Tvertex()
++template <> Tvertex<data_vertex>::Tvertex()
+ {}
+ 
+-_vertex*	_vertex::CreateCopy_NOADJ(v_vertices& vertises_storage ) const
++template <> _vertex*	_vertex::CreateCopy_NOADJ(v_vertices& vertises_storage ) const
+ {
+ 	//xrMU_Model::_vertex* V	= create_vertex(Fvector().set(0,0,0));
+ 	_vertex*	V		= mu_vertices_pool().create();
+@@ -36,7 +36,7 @@ template<>
+ Tvertex<data_vertex>::~Tvertex()
+ {}
+ 
+-void _face::Failure		()
++template <> void _face::Failure		()
+ {
+ 
+ }
+@@ -44,12 +44,12 @@ void _face::Failure		()
+ 		//Fvector2	tc	[3];
+ 		//Fvector		N;
+ 		//u32			sm_group;
+-void	_face::read_vertices		( INetReader	&r )
++template <> void	_face::read_vertices		( INetReader	&r )
+ {}
+-void	_face::write_vertices		( IWriter	&w )const
++template <> void	_face::write_vertices		( IWriter	&w )const
+ {}
+ 
+-void _face::read( INetReader &r )
++template <> void _face::read( INetReader &r )
+ {
+ 	base_Face::read( r );
+ 	r.r_fvector2( tc[0] );
+@@ -61,7 +61,7 @@ void _face::read( INetReader &r )
+ 
+ }
+ 
+-void _face::write( IWriter &w ) const
++template <> void _face::write( IWriter &w ) const
+ {
+ 	base_Face::write( w );
+ 	w.w_fvector2( tc[0] );
+@@ -74,12 +74,12 @@ void _face::write( IWriter &w ) const
+ 
+ 
+ 
+-void _vertex::read( INetReader &r )
++template <> void _vertex::read( INetReader &r )
+ {
+ 	base_Vertex::read( r );
+ }
+ 
+-void _vertex::write( IWriter &w ) const
++template <> void _vertex::write( IWriter &w ) const
+ {
+ 	base_Vertex::write( w );
+ 	
+@@ -87,23 +87,23 @@ void _vertex::write( IWriter &w ) const
+ 
+ 
+ //////////////////////////////////////////////////////////////
+-void	_vertex::isolate_pool_clear_read		( INetReader	&r )
++template <> void	_vertex::isolate_pool_clear_read		( INetReader	&r )
+ {
+ 	R_ASSERT(false);
+ }
+-void	_vertex::isolate_pool_clear_write	( IWriter	&w )const
++template <> void	_vertex::isolate_pool_clear_write	( IWriter	&w )const
+ {
+ 	R_ASSERT(false);
+ }
+ ///////////////////////////////////////////////////////////////
+-void	_vertex::read_adjacents		( INetReader	&r )
++template <> void	_vertex::read_adjacents		( INetReader	&r )
+ {
+ }
+-void	_vertex::write_adjacents	( IWriter	&w )const
++template <> void	_vertex::write_adjacents	( IWriter	&w )const
+ {
+ }
+ 
+-_vertex* _vertex::read_create()
++template <> _vertex* _vertex::read_create()
+ {
+ 	return mu_vertices_pool().create();
+ }
+@@ -112,7 +112,7 @@ _vertex* _vertex::read_create()
+ 
+ 
+ 
+-_face* _face::read_create()
++template <> _face* _face::read_create()
+ {
+ 	return mu_faces_pool().create();
+ }
+diff --git a/xray/utils/xrLC_Light/net_global_data_cleanup.cpp b/xray/utils/xrLC_Light/net_global_data_cleanup.cpp
+index 71ee68d..b1a2aaf 100644
+--- a/xray/utils/xrLC_Light/net_global_data_cleanup.cpp
++++ b/xray/utils/xrLC_Light/net_global_data_cleanup.cpp
+@@ -26,7 +26,10 @@ namespace lc_net
+ 	{
+ 		 *stream  = CreateGenericStream();
+ 		 u8 buff[data_cleanup_callback_read_write_buff_size];
+-		 w_pod_vector( INetMemoryBuffWriter( *stream,  sizeof(buff), buff ), _cleanup.vec_cleanup );  
++		 {	// named, in its own scope: a temporary does not bind to IWriter&
++			 INetMemoryBuffWriter w( *stream,  sizeof(buff), buff );
++			 w_pod_vector( w, _cleanup.vec_cleanup );
++		 }
+ 		// w_pod_vector( INetIWriterGenStream( *stream, 512 ), _cleanup.vec_cleanup );  
+ 	}
+ 
+@@ -50,7 +53,10 @@ namespace lc_net
+ 		 }
+ 		 R_ASSERT( globalDataStream );
+ 		 u8 buff[data_cleanup_callback_read_write_buff_size];
+-		 r_pod_vector( INetBlockReader( globalDataStream, buff, sizeof(buff) ), vec_cleanup );
++		 {	// named, in its own scope: a temporary does not bind to INetReader&
++			 INetBlockReader r( globalDataStream, buff, sizeof(buff) );
++			 r_pod_vector( r, vec_cleanup );
++		 }
+ 		//  r_pod_vector( INetReaderGenStream( globalDataStream ), vec_cleanup );
+ 
+ 		 free(globalDataStream->GetCurPointer());
+diff --git a/xray/utils/xrLC_Light/serialize.h b/xray/utils/xrLC_Light/serialize.h
+index 02352ec..513b8a4 100644
+--- a/xray/utils/xrLC_Light/serialize.h
++++ b/xray/utils/xrLC_Light/serialize.h
+@@ -35,7 +35,7 @@ void r_vector( INetReader	&r, xr_vector<T> & v )
+ {
+ 	u32 cnt	= r.r_u32();
+ 	v.resize(cnt);
+-	xr_vector<T>::iterator i= v.begin(), e = v.end();
++	typename xr_vector<T>::iterator i= v.begin(), e = v.end();
+ 	for(;i!=e;++i)
+ 		i->read(r);
+ 
+@@ -46,7 +46,7 @@ void w_vector( IWriter	&w, const xr_vector<T> & v )
+ {
+ 	u32 cnt	= v.size();
+ 	w.w_u32( cnt );
+-	xr_vector<T>::const_iterator i= v.begin(), e = v.end();
++	typename xr_vector<T>::const_iterator i= v.begin(), e = v.end();
+ 	for(;i!=e;++i)
+ 		i->write(w);
+ }
+@@ -76,7 +76,7 @@ void r_vector( INetReader	&r, svector< T, dim > & v )
+ {
+ 	u32 cnt	= r.r_u32();
+ 	v.resize(cnt);
+-	svector<T,dim>::iterator i= v.begin(), e = v.end();
++	typename svector<T,dim>::iterator i= v.begin(), e = v.end();
+ 	for(;i!=e;++i)
+ 		i->read(r);
+ 
+@@ -87,7 +87,7 @@ void w_vector( IWriter	&w, const svector< T, dim > & v )
+ {
+ 	u32 cnt	= v.size();
+ 	w.w_u32( cnt );
+-	svector<T,dim>::const_iterator i= v.begin(), e = v.end();
++	typename svector<T,dim>::const_iterator i= v.begin(), e = v.end();
+ 	for(;i!=e;++i)
+ 		i->write(w);
+ }
+@@ -116,7 +116,7 @@ public:
+ 	{
+ 		if( f == 0 )
+ 			return id_none;
+-		xr_vector<type*>::const_iterator F = std::find( vec.begin(), vec.end(), f );
++		typename xr_vector<type*>::const_iterator F = std::find( vec.begin(), vec.end(), f );
+ 		VERIFY( F != vec.end() );
+ 		return u32( F - vec.begin() );
+ 	}
+@@ -156,13 +156,13 @@ public:
+ private:
+ 	typedef	get_id_type									 id_type;
+ 	typedef	vector_serialize< t_write<T, get_id_type > > t_serialize;
+-	friend class t_serialize;
++	friend t_serialize;
+ 	const xr_vector<T*>& vec;
+ 	
+ 
+ 	void write( IWriter &w ) const 
+ 	{
+-		xr_vector<T*>::const_iterator i = vec.begin(), e =  vec.end();
++		typename xr_vector<T*>::const_iterator i = vec.begin(), e =  vec.end();
+ 		w.w_u32(vec.size());
+ 		for( ;i!= e; ++i )
+ 				(*i)->write(w);
+@@ -178,7 +178,7 @@ private:
+ 	void	write_ref( IWriter &w,const xr_vector<T*>& ref_vec ) const
+ 	{
+ 		w.w_u32( ref_vec.size() );
+-		xr_vector<T*>::const_iterator i = ref_vec.begin(), e =  ref_vec.end();
++		typename xr_vector<T*>::const_iterator i = ref_vec.begin(), e =  ref_vec.end();
+ 		for( ;i!= e; ++i )
+ 					write( w, *i );
+ 	}
+@@ -201,7 +201,7 @@ private:
+ 
+ 	typedef	vector_serialize< t_read<T, get_id_type> >	t_serialize;
+ 	typedef	get_id_type									id_type;
+-	friend class t_serialize;
++	friend t_serialize;
+ 	xr_vector<T*>& vec;		
+ 		
+ 	void read(INetReader &r) 
+diff --git a/xray/utils/xrLC_Light/xrFace.cpp b/xray/utils/xrLC_Light/xrFace.cpp
+index 5a1ce85..9761db5 100644
+--- a/xray/utils/xrLC_Light/xrFace.cpp
++++ b/xray/utils/xrLC_Light/xrFace.cpp
+@@ -33,7 +33,7 @@ void			base_Face::CacheOpacity	()
+ 	}
+ }
+ static bool do_not_add_to_vector_in_global_data = false;
+-Face*	Face::read_create( )
++template <> Face*	Face::read_create( )
+ {
+ 	do_not_add_to_vector_in_global_data = true;
+ 	Face* f =  inlc_global_data()->create_face();
+@@ -80,7 +80,7 @@ void destroy_face( Face* &v, bool unregister )
+ //poolVertices	VertexPool;
+ //poolFaces		FacePool;
+ 
+-Tvertex<DataVertex>::Tvertex()
++template <> Tvertex<DataVertex>::Tvertex()
+ {
+ 	
+ 	VERIFY( inlc_global_data() );
+@@ -110,7 +110,7 @@ Tvertex<DataVertex>::~Tvertex()
+ 	}
+ }
+ 
+-Vertex*	Vertex::CreateCopy_NOADJ( vecVertex& vertises_storage ) const
++template <> Vertex*	Vertex::CreateCopy_NOADJ( vecVertex& vertises_storage ) const
+ {
+ 	VERIFY( &vertises_storage == &inlc_global_data()->g_vertices() );
+ 	Vertex* V	= inlc_global_data()->create_vertex();
+@@ -120,7 +120,7 @@ Vertex*	Vertex::CreateCopy_NOADJ( vecVertex& vertises_storage ) const
+ 	return		V;
+ }
+ 
+-Vertex*	Vertex::read_create( )
++template <> Vertex*	Vertex::read_create( )
+ {
+ 
+ 	return inlc_global_data()->create_vertex();;
+@@ -192,7 +192,7 @@ void Face::	Failure		()
+ 	inlc_global_data()->err_invalid().w_fvector3	(v[2]->P);
+ }
+ 
+-void	Face::Verify		()
++template <> void	Face::Verify		()
+ {
+ 	// 1st :: area
+ 	float	_a	= CalcArea();
+@@ -217,7 +217,7 @@ void		start_unwarp_recursion()
+ {
+ 	affected				= 1;
+ }
+-void Face::OA_Unwarp( CDeflector *D )
++template <> void Face::OA_Unwarp( CDeflector *D )
+ {
+ 	if (pDeflector)					return;
+ 	if (!D->OA_Place(this))	return;
+@@ -367,14 +367,14 @@ void	DataVertex::	write	(IWriter	&w )const
+ 	base_Vertex::write( w );
+ }
+ 
+-void Face::	read_vertices		( INetReader	&r )
++template <> void Face::	read_vertices		( INetReader	&r )
+ {
+ 	VERIFY( ::read_vertices );
+ 	::read_vertices->read( r, v[0] );
+ 	::read_vertices->read( r, v[1] );
+ 	::read_vertices->read( r, v[2] );
+ }
+-void Face::write_vertices		( IWriter	&w )const
++template <> void Face::write_vertices		( IWriter	&w )const
+ {
+ 	VERIFY( ::write_vertices );
+ 	::write_vertices->write( w, v[0] );
+@@ -382,7 +382,7 @@ void Face::write_vertices		( IWriter	&w )const
+ 	::write_vertices->write( w, v[2] );
+ }
+ 
+-void	Face::	read	( INetReader	&r )
++template <> void	Face::	read	( INetReader	&r )
+ {
+ 	DataFace::read( r );
+ 	
+@@ -391,7 +391,7 @@ void	Face::	read	( INetReader	&r )
+ 
+ }
+ 
+-void	Face::	write	( IWriter	&w )const
++template <> void	Face::	write	( IWriter	&w )const
+ {
+ 	DataFace::write( w );
+ 
+@@ -404,19 +404,19 @@ void	Face::	write	( IWriter	&w )const
+ 
+ 
+ 
+-void	Vertex::read		( INetReader	&r )
++template <> void	Vertex::read		( INetReader	&r )
+ {
+ 	//	v_faces							m_adjacents; !
+ 	DataVertex::read( r );
+ }
+-void	Vertex::write		( IWriter	&w )const
++template <> void	Vertex::write		( IWriter	&w )const
+ {
+ 	//	v_faces							m_adjacents; !
+ 	DataVertex::write( w );
+ }
+ 
+ //////////////////////////////////////////////////////////////
+-void	Vertex::isolate_pool_clear_read		( INetReader	&r )
++template <> void	Vertex::isolate_pool_clear_read		( INetReader	&r )
+ {
+ 	DataVertex::read( r );
+ 	r_pod_vector( r, m_adjacents );
+@@ -431,7 +431,7 @@ void	Vertex::isolate_pool_clear_read		( INetReader	&r )
+ 		f.raw_set_vertex( v_i, this );
+ 	}
+ }
+-void	Vertex::isolate_pool_clear_write	( IWriter	&w )const
++template <> void	Vertex::isolate_pool_clear_write	( IWriter	&w )const
+ {
+ 	DataVertex::write( w );
+ 	w_pod_vector( w, m_adjacents );
+@@ -446,13 +446,19 @@ void	Vertex::isolate_pool_clear_write	( IWriter	&w )const
+ 	}
+ }
+ 
+-void	Vertex::read_adjacents		( INetReader	&r )
++template <> void	Vertex::read_adjacents		( INetReader	&r )
+ {
+ 	//VERIFY()
+ }
+-void	Vertex::write_adjacents		( IWriter	&w )const
++template <> void	Vertex::write_adjacents		( IWriter	&w )const
+ {
+ 
+ }
+ 
+ ///////////////////////////////////////////////////////////////
++
++#ifdef __clang__
++// xrLC calls inline members of these dllimport templates that clang does not inline (MSVC did): export them
++template struct Tvertex<DataVertex>;
++template struct Tface<DataVertex>;
++#endif
+diff --git a/xray/xrCDB/Frustum.cpp b/xray/xrCDB/Frustum.cpp
+index 65aeccf..b945518 100644
+--- a/xray/xrCDB/Frustum.cpp
++++ b/xray/xrCDB/Frustum.cpp
+@@ -250,11 +250,11 @@ void CFrustum::CreateOccluder(Fvector* p, int count, Fvector& vBase, CFrustum& c
+ 	BOOL	edge[FRUSTUM_SAFE];
+ 	float	cls	[FRUSTUM_SAFE];
+ 	ZeroMemory	(edge,sizeof(edge));
+-	for (int i=0; i<clip.p_count; i++)
++	int i; for (i=0; i<clip.p_count; i++)
+ 	{
+ 		// classify all points relative to plane #i
+ 		fplane &P = clip.planes[i];
+-		for (int j=0; j<count; j++) cls[j]=_abs(P.classify(p[j]));
++		int j; for (j=0; j<count; j++) cls[j]=_abs(P.classify(p[j]));
+ 
+ 		// test edges to see which lies directly on plane
+ 		for (j=0; j<count; j++) {
+@@ -294,7 +294,7 @@ sPoly*	CFrustum::ClipPoly(sPoly& S, sPoly& D) const
+ 
+ 		// classify all points relative to plane #i
+ 		float	cls	[FRUSTUM_SAFE];
+-		for (u32 j=0; j<src->size(); j++) cls[j]=P.classify((*src)[j]);
++		u32 j; for (j=0; j<src->size(); j++) cls[j]=P.classify((*src)[j]);
+ 
+ 		// clip everything to this plane
+ 		cls[src->size()] = cls[0];
+diff --git a/xray/xrCDB/OPC_AABBTree.cpp b/xray/xrCDB/OPC_AABBTree.cpp
+index 95f2991..6fbe8ab 100644
+--- a/xray/xrCDB/OPC_AABBTree.cpp
++++ b/xray/xrCDB/OPC_AABBTree.cpp
+@@ -169,7 +169,7 @@ bool AABBTreeNode::Subdivide(AABBTreeBuilder* builder)
+ 	{
+ 		// Compute the means
+ 		Point Means(0.0f, 0.0f, 0.0f);
+-		for(udword i=0;i<mNbPrimitives;i++)
++		udword i; for(i=0;i<mNbPrimitives;i++)
+ 		{
+ 			udword Index = mNodePrimitives[i];
+ 			Means.x+=builder->GetSplittingValue(Index, 0);
+diff --git a/xray/xrCDB/OPC_OptimizedTree.cpp b/xray/xrCDB/OPC_OptimizedTree.cpp
+index b65b1c7..36cd38e 100644
+--- a/xray/xrCDB/OPC_OptimizedTree.cpp
++++ b/xray/xrCDB/OPC_OptimizedTree.cpp
+@@ -460,6 +460,7 @@ bool AABBQuantizedTree::Build(AABBTree* tree)
+ 
+ 		// Quantize
+ 		uintptr_t Data;
++		udword i;	// FIND_MAX_VALUES declared it in its for (MSVC /Zc:forScope-)
+ 		for(i=0;i<mNbNodes;i++)
+ 		{
+ 			PERFORM_QUANTIZATION
+@@ -538,6 +539,7 @@ bool AABBQuantizedNoLeafTree::Build(AABBTree* tree)
+ 
+ 		// Quantize
+ 		uintptr_t Data;
++		udword i;	// FIND_MAX_VALUES declared it in its for (MSVC /Zc:forScope-)
+ 		for(i=0;i<mNbNodes;i++)
+ 		{
+ 			PERFORM_QUANTIZATION
+diff --git a/xray/xrCore/LocatorAPI_auth.cpp b/xray/xrCore/LocatorAPI_auth.cpp
+index 748308a..c483267 100644
+--- a/xray/xrCore/LocatorAPI_auth.cpp
++++ b/xray/xrCore/LocatorAPI_auth.cpp
+@@ -63,7 +63,7 @@ void	CLocatorAPI::auth_runtime		(void*	params)
+ 
+ 			// test for skip
+ 			BOOL	bSkip	=	FALSE;
+-			for (u32 s=0; s<_o->ignore.size(); s++) {
++			u32 s; for (s=0; s<_o->ignore.size(); s++) {
+ 				if (strstr(f.name,_o->ignore[s].c_str()))	
+ 					bSkip	=	TRUE;
+ 			}
+diff --git a/xray/xrCore/_math.cpp b/xray/xrCore/_math.cpp
+index 288cfdd..82d5653 100644
+--- a/xray/xrCore/_math.cpp
++++ b/xray/xrCore/_math.cpp
+@@ -185,7 +185,7 @@ namespace CPU
+ 		// Detect RDTSC Overhead
+ 		clk_overhead	= 0;
+ 		u64 dummy		= 0;
+-		for (int i=0; i<256; i++)	{
++		int i; for (i=0; i<256; i++)	{
+ 			start			=	GetCLK();
+ 			clk_overhead	+=	GetCLK()-start-dummy;
+ 		}
+diff --git a/xray/xrCore/xrCore.h b/xray/xrCore/xrCore.h
+index 00536f0..35e05f0 100644
+--- a/xray/xrCore/xrCore.h
++++ b/xray/xrCore/xrCore.h
+@@ -83,6 +83,7 @@
+ #include <math.h>
+ #include <string.h>
+ #include <typeinfo.h>
++#include <functional>	// std::binary_function: older MSVC STL had it in every header
+ //#include <process.h>
+ 
+ #ifndef DEBUG
+diff --git a/xray/xrCore/xrMemory.h b/xray/xrCore/xrMemory.h
+index d50a609..ce9f749 100644
+--- a/xray/xrCore/xrMemory.h
++++ b/xray/xrCore/xrMemory.h
+@@ -115,20 +115,32 @@ extern XRCORE_API	xrMemory	Memory;
+ 
+ XRCORE_API	char* 	xr_strdup	(const char* string);
+ 
++// Global new/delete override. clang (unlike MSVC) emits no out-of-line copy of these inline replacements and
++// calls the C++14 sized delete: references it does not inline would bind to the CRT's new/delete (HeapAlloc/
++// HeapFree) and mix them with xr memory. So under clang every TU keeps a copy (the linker then takes ours over
++// the CRT's) and the sized forms are replaced too.
++#ifdef __clang__
++#	define XR_NEW_IC	IC __attribute__((used))
++#else
++#	define XR_NEW_IC	IC
++#endif
++#if defined(__clang__) && !(defined(__BORLANDC__) || defined(NO_XRNEW))
++	XR_NEW_IC void	operator delete		(void* p, size_t)	{	xr_free(p);											}
++	XR_NEW_IC void	operator delete[]	(void* p, size_t)	{	xr_free(p);											}
++#endif
+ #ifdef DEBUG_MEMORY_NAME
+-// Global new/delete override
+ #	if !(defined(__BORLANDC__) || defined(NO_XRNEW))
+-	IC void*	operator new		(size_t size)		{	return Memory.mem_alloc(size?size:1, "C++ NEW");	}
+-	IC void		operator delete		(void *p)			{	xr_free(p);											}
+-	IC void*	operator new[]		(size_t size)		{	return Memory.mem_alloc(size?size:1, "C++ NEW");	}
+-	IC void		operator delete[]	(void* p)			{	xr_free(p);											}
++	XR_NEW_IC void*	operator new		(size_t size)		{	return Memory.mem_alloc(size?size:1, "C++ NEW");	}
++	XR_NEW_IC void		operator delete		(void *p)			{	xr_free(p);											}
++	XR_NEW_IC void*	operator new[]		(size_t size)		{	return Memory.mem_alloc(size?size:1, "C++ NEW");	}
++	XR_NEW_IC void		operator delete[]	(void* p)			{	xr_free(p);											}
+ #	endif
+ #else // DEBUG_MEMORY_NAME
+ #	if !(defined(__BORLANDC__) || defined(NO_XRNEW))
+-	IC void*	operator new		(size_t size)		{	return Memory.mem_alloc(size?size:1);				}
+-	IC void		operator delete		(void *p)			{	xr_free(p);											}
+-	IC void*	operator new[]		(size_t size)		{	return Memory.mem_alloc(size?size:1);				}
+-	IC void		operator delete[]	(void* p)			{	xr_free(p);											}
++	XR_NEW_IC void*	operator new		(size_t size)		{	return Memory.mem_alloc(size?size:1);				}
++	XR_NEW_IC void		operator delete		(void *p)			{	xr_free(p);											}
++	XR_NEW_IC void*	operator new[]		(size_t size)		{	return Memory.mem_alloc(size?size:1);				}
++	XR_NEW_IC void		operator delete[]	(void* p)			{	xr_free(p);											}
+ #	endif
+ #endif // DEBUG_MEMORY_MANAGER
+ 
+diff --git a/xray/xrCore/xr_trims.cpp b/xray/xrCore/xr_trims.cpp
+index a2a3250..dc37f0b 100644
+--- a/xray/xrCore/xr_trims.cpp
++++ b/xray/xrCore/xr_trims.cpp
+@@ -6,7 +6,7 @@ LPSTR _TrimLeft( LPSTR str )
+ 	LPSTR p 	= str;
+ 	while( *p && (u8(*p)<=u8(' ')) ) p++;
+     if (p!=str){
+-        for (LPSTR t=str; *p; t++,p++) *t=*p;
++        LPSTR t; for (t=str; *p; t++,p++) *t=*p;
+         *t = 0;
+     }
+ 	return str;
+@@ -44,7 +44,7 @@ LPCSTR _CopyVal ( LPCSTR src, LPSTR dst, char separator )
+ 	LPCSTR	p;
+ 	size_t	n;
+ 	p			= strchr	( src, separator );
+-	n			= (p>0) ? (p-src) : xr_strlen(src);
++	n			= (p!=NULL) ? (p-src) : xr_strlen(src);
+ 	strncpy		( dst, src, n );
+ 	dst[n]		= 0;
+ 	return		dst;
+@@ -215,7 +215,7 @@ LPCSTR _CopyVal ( LPCSTR src, AnsiString& dst, char separator )
+ 	LPCSTR	p;
+ 	u32		n;
+ 	p			= strchr	( src, separator );
+-	n			= (p>0) ? (p-src) : xr_strlen(src);
++	n			= (p!=NULL) ? (p-src) : xr_strlen(src);
+ 	dst			= src;
+ 	dst			= dst.Delete(n+1,dst.Length());
+ 	return		dst.c_str();
+@@ -392,7 +392,7 @@ LPCSTR _CopyVal ( LPCSTR src, xr_string& dst, char separator )
+ 	LPCSTR		p;
+ 	ptrdiff_t	n;
+ 	p			= strchr	( src, separator );
+-	n			= (p>0) ? (p-src) : xr_strlen(src);
++	n			= (p!=NULL) ? (p-src) : xr_strlen(src);
+ 	dst			= src;
+ 	dst			= dst.erase	(n,dst.length());
+ 	return		dst.c_str();
