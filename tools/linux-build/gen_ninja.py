@@ -802,6 +802,7 @@ def main():
             ld.append(o)
         ext = ".dll" if ctype == "DynamicLibrary" else ".exe"
         target = os.path.join(out, "bin", p.prop("TargetName") + ext)
+        ld.append("/map:" + target + ".map")  # function addresses for crash traces (no PDB without --pdb)
         n.append(f"build {ninja_escape(target)}: link {' '.join(ninja_escape(x) for x in objs + res)} | "
                  f"{' '.join(ninja_escape(x) for x in libs + after)}\n"
                  f"  ldflags = {' '.join(q(x) for x in ld)}\n"

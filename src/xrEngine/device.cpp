@@ -62,6 +62,7 @@ ENGINE_API float refresh_rate = 0;
 #endif // ECO_RENDER
 
 ENGINE_API bool g_coop_headless = false;
+ENGINE_API bool g_null_render = false;
 static const u32 HEADLESS_FRAME_MS = 33;
 
 BOOL CRenderDevice::Begin()

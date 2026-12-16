@@ -961,7 +961,12 @@ namespace coop
 		return secret;
 	}
 
-	bool is_host() { return g_coop_headless; }
+	// not g_coop_headless: -null_render alone is headless too (a bot, a test client), but a player
+	bool is_host()
+	{
+		static const bool host = strstr(Core.Params, "-coop_host ") != nullptr;
+		return host;
+	}
 
 	LPCSTR player_name(u32 id)
 	{

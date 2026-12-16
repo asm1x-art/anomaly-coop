@@ -321,6 +321,11 @@ function on_xml_read()
 		-- not over the admin window: a world saved from it brings this too; Co-op opens the screen after
 		if main_menu and not ui_coop_profiles.is_shown() and not ui_coop_admin.is_shown() then
 			main_menu:ShowFactionUI()
+			-- a bot (-coop_bot, coop_bot.script) has nobody to press Start: the default faction and start place
+			if coop_bot.active() and main_menu.new_game_dlg then
+				printf("[coop bot] making the character")
+				main_menu.new_game_dlg:OnStartGame()
+			end
 		end
 	end
 

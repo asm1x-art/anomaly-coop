@@ -254,8 +254,8 @@ void CScriptEngine::lua_error_not_crash(lua_State* L)
     }
 
     // the co-op world's headless host (-coop_host) has nobody to answer the in-game box Lua shows: it ends as on
-    // any fatal error, and its server starts it again
-    if (strstr(Core.Params, "-coop_host"))
+    // any fatal error, and its server starts it again; a game without a window (-null_render) too
+    if (strstr(Core.Params, "-coop_host") || strstr(Core.Params, "-null_render"))
     {
         Debug.fatal(DEBUG_INFO, "LuaBind error on the co-op host: %s", lua_error_line.c_str());
         return;
@@ -268,7 +268,11 @@ void CScriptEngine::lua_error_not_crash(lua_State* L)
 
 void printLuaStack()
 {
-	ai().script_engine().print_stack();
+	// a fatal error before the scripts are up (a file missing at start): ai() would make the AI space here, in the
+	// error handler, and that loads files and fails again (or it is being made and has no script engine yet)
+	if (!g_ai_space || !g_ai_space->get_script_engine())
+		return;
+	g_ai_space->get_script_engine()->print_stack();
 }
 
 int CScriptEngine::lua_pcall_failed(lua_State* L)

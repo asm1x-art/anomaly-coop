@@ -75,6 +75,11 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `IC` functions defined in a .cpp and called from other TUs link under MSVC only because it leaves an out-of-line copy; clang inlines them all (CVisualMemoryManager::current_state/mask, CALifeMonsterBrain::smart_terrain: IC dropped). Same for templates defined in a .cpp (dx10StateCache::ClearStateArray: explicit instantiation).
 - lld-link counts `main` in lazy archive members (libjpeg.lib tools) and picks the console subsystem: the generator passes `/subsystem:windows` when SubSystem is NotSet and the sources have WinMain.
 
+- No GPU (Linux server, Wine): run with `-null_render`; Wine 9's own d3d11 fails at `IDXGISwapChain3` QueryInterface. Wine needs an X display even then (DirectInput): one Xvfb for all games.
+- OpenAL without a sound card ends the game ("Can't create sound device"): set `ALSOFT_DRIVERS=null` (or `-nosound`). The default `snd_cache_size` is 512 MB of RAM: bots use 8.
+- A fatal error early at start used to hang: the crash handler's Lua stack made the AI space via `ai()` and failed again; now skipped until the script engine exists. Under Wine `MiniDumpWriteDump` never returns: no mini dump there.
+- Crash addresses from the Linux build: `_build/linux/bin/AnomalyDX11.exe.map` (lld `/map`) + `WINEDEBUG=+seh` (`dispatch_exception ... addr=`).
+
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
 - Native Lua helpers vs their Lua originals (task 7): `tools/lua-to-cpp/run.sh` (apt `luajit libluajit-5.1-dev`; the repo's luajit-2 tree has no Linux makefile). It loads the real axr_main/_g_patches with stubs.

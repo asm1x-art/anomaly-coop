@@ -12,6 +12,7 @@
 #include <D3DX10Tex.h>
 
 #include "../xrRender/dxRenderDeviceRender.h"
+#include "NullD3D/null_d3d11.h"
 
 // #include "std_classes.h"
 // #include "xr_avi.h"
@@ -330,6 +331,21 @@ void texture_load_stats_print()
 	    u32(g_tl_count), double(g_tl_bytes) / 1048576.0, ms(g_tl_find), ms(g_tl_open), ms(g_tl_info), ms(g_tl_create));
 }
 
+// -null_render: a texture of the file's size and kind, no pixels (only the DDS header is read)
+static ID3DBaseTexture* null_texture(IReader* S, u32& ret_msize)
+{
+#ifdef USE_DX11
+	u32 mips = 1;
+	ID3DBaseTexture* t = NullD3D::CreateTextureFromDDS(S->pointer(), S->length(), mips);
+	FS.r_close(S);
+	ret_msize = 0;
+	return t;
+#else
+	FS.r_close(S);
+	return nullptr;
+#endif
+}
+
 ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStaging)
 {
 	//	Moved here just to avoid warning
@@ -430,6 +446,8 @@ _DDS:
 		R_ASSERT(S);
 		g_tl_bytes += img_size;
 		g_tl_count++;
+		if (g_null_render)
+			return null_texture(S, ret_msize);
 		//R_CHK2					(D3DXGetImageInfoFromFileInMemory	(S->pointer(),S->length(),&IMG), fn);
 #ifdef USE_DX11
 		{
@@ -508,6 +526,8 @@ _DDS:
 		}
 	_DDS_2D:
 		{
+			if (g_null_render)
+				return null_texture(S, ret_msize);
 			// Check for LMAP and compress if needed
 			strlwr(fn);
 

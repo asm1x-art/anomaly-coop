@@ -682,7 +682,8 @@ void Startup()
 		if (pCoop) Console->Execute(pCoop + 1);
 	}
 
-	g_coop_headless = !!strstr(Core.Params, "-coop_host ");
+	g_null_render = !!strstr(Core.Params, "-null_render");
+	g_coop_headless = !!strstr(Core.Params, "-coop_host ") || g_null_render;
 
 	// Initialize APP
 	Device.Create();
