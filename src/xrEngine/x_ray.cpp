@@ -30,6 +30,7 @@
 #include <unicode\ucnv.h>
 #include <discord\discord.h>
 #include "../xrCore/profiler.h"
+#include "../xrCore/load_timer.h"
 
 #include "xrSash.h"
 #include "MonitorList.h"
@@ -686,20 +687,38 @@ void Startup()
 	g_coop_headless = !!strstr(Core.Params, "-coop_host ") || g_null_render;
 
 	// Initialize APP
-	Device.Create();
+	{
+		LOAD_TIMER("start: device and renderer (shaders, texture descriptions)");
+		Device.Create();
+	}
 
-	LALib.OnCreate();
-	pApp = xr_new<CApplication>();
-	g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
+	{
+		LOAD_TIMER("start: light animations");
+		LALib.OnCreate();
+	}
+	{
+		LOAD_TIMER("start: application");
+		pApp = xr_new<CApplication>();
+	}
+	{
+		LOAD_TIMER("start: game persistent");
+		g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
+	}
 	g_SpatialSpace = xr_new<ISpatial_DB>();
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 
 	// Destroy LOGO
-	DestroyWindow(logoWindow);
+	{
+		LOAD_TIMER("start: logo window closed");
+		DestroyWindow(logoWindow);
+	}
 	logoWindow = NULL;
 
 	//Discord Rich Presence - Rezy
-	Init_Discord();
+	{
+		LOAD_TIMER("start: Discord");
+		Init_Discord();
+	}
 
 	//Reshade
 	use_reshade = init_reshade();
