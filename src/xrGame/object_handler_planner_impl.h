@@ -10,26 +10,27 @@
 
 IC bool CObjectHandlerPlanner::object_action(u32 action_id, CObject* object)
 {
-	return ((action_id >> 16) == object->ID());
+	return ((action_id >> 16) == object_slot(object->ID()));
 }
 
-IC u16 CObjectHandlerPlanner::current_action_object_id() const
+IC xr_object_id CObjectHandlerPlanner::current_action_object_id() const
 {
 	return (action_object_id(current_action_id()));
 }
 
-IC u16 CObjectHandlerPlanner::action_object_id(_condition_type action_id) const
+IC xr_object_id CObjectHandlerPlanner::action_object_id(_condition_type action_id) const
 {
-	return u16(action_id >> 16);
+	const u32 slot = action_id >> 16;
+	return slot < m_object_slots.size() ? m_object_slots[slot] : OBJECT_ID_NONE;
 }
 
-IC void CObjectHandlerPlanner::add_condition(CActionBase<CAI_Stalker>* action, u16 id,
+IC void CObjectHandlerPlanner::add_condition(CActionBase<CAI_Stalker>* action, xr_object_id id,
                                              ObjectHandlerSpace::EWorldProperties property, _value_type value)
 {
 	action->add_condition(CWorldProperty(uid(id, property), value));
 }
 
-IC void CObjectHandlerPlanner::add_effect(CActionBase<CAI_Stalker>* action, u16 id,
+IC void CObjectHandlerPlanner::add_effect(CActionBase<CAI_Stalker>* action, xr_object_id id,
                                           ObjectHandlerSpace::EWorldProperties property, _value_type value)
 {
 	action->add_effect(CWorldProperty(uid(id, property), value));

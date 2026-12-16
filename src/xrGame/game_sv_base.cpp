@@ -96,7 +96,7 @@ u16 game_sv_GameState::get_id_2_eid(ClientID id)
 	return E->ID;
 }
 
-game_PlayerState* game_sv_GameState::get_eid(u16 id) //if exist
+game_PlayerState* game_sv_GameState::get_eid(xr_object_id id) //if exist
 {
 	CSE_Abstract* entity = get_entity_from_eid(id);
 
@@ -133,7 +133,7 @@ game_PlayerState* game_sv_GameState::get_eid(u16 id) //if exist
 	return NULL;
 }
 
-void* game_sv_GameState::get_client(u16 id) //if exist
+void* game_sv_GameState::get_client(xr_object_id id) //if exist
 {
 	CSE_Abstract* entity = get_entity_from_eid(id);
 	if (entity && entity->owner && entity->owner->ps && entity->owner->ps->GameID == id)
@@ -155,7 +155,7 @@ void* game_sv_GameState::get_client(u16 id) //if exist
 	return m_server->FindClient(searcher_predicate);
 }
 
-CSE_Abstract* game_sv_GameState::get_entity_from_eid(u16 id)
+CSE_Abstract* game_sv_GameState::get_entity_from_eid(xr_object_id id)
 {
 	return m_server->ID_to_entity(id);
 }
@@ -187,7 +187,7 @@ u32 game_sv_GameState::get_alive_count(u32 team)
 	return tmp_counter.count;
 }
 
-xr_vector<u16>* game_sv_GameState::get_children(ClientID id)
+xr_vector<xr_object_id>* game_sv_GameState::get_children(ClientID id)
 {
 	xrClientData* C = (xrClientData*)m_server->ID_to_client(id);
 	if (0 == C) return 0;
@@ -634,12 +634,12 @@ void game_sv_GameState::GenerateGameMessage(NET_Packet& P)
 	P.w_begin(M_GAMEMESSAGE);
 };
 
-void game_sv_GameState::u_EventGen(NET_Packet& P, u16 type, u16 dest)
+void game_sv_GameState::u_EventGen(NET_Packet& P, u16 type, xr_object_id dest)
 {
 	P.w_begin(M_EVENT);
 	P.w_u32(Level().timeServer()); //Device.TimerAsync());
 	P.w_u16(type);
-	P.w_u16(dest);
+	P.w_u32(dest);
 }
 
 void game_sv_GameState::u_EventSend(NET_Packet& P, u32 dwFlags)
@@ -678,7 +678,7 @@ void game_sv_GameState::Update()
 	}
 }
 
-void game_sv_GameState::OnDestroyObject(u16 eid_who)
+void game_sv_GameState::OnDestroyObject(xr_object_id eid_who)
 {
 }
 
@@ -732,7 +732,7 @@ void game_sv_GameState::switch_distance(NET_Packet& net_packet, ClientID sender)
 {
 }
 
-void game_sv_GameState::OnHit(u16 id_hitter, u16 id_hitted, NET_Packet& P)
+void game_sv_GameState::OnHit(xr_object_id id_hitter, xr_object_id id_hitted, NET_Packet& P)
 {
 	CSE_Abstract* e_hitter = get_entity_from_eid(id_hitter);
 	CSE_Abstract* e_hitted = get_entity_from_eid(id_hitted);
@@ -777,8 +777,8 @@ void game_sv_GameState::OnEvent(NET_Packet& tNetPacket, u16 type, u32 time, Clie
 		break ;
 	case GAME_EVENT_ON_HIT:
 		{
-			u16 id_dest = tNetPacket.r_u16();
-			u16 id_src = tNetPacket.r_u16();
+			xr_object_id id_dest = tNetPacket.r_u32();
+			xr_object_id id_src = tNetPacket.r_u32();
 			CSE_Abstract* e_src = get_entity_from_eid(id_src);
 
 			if (!e_src) // && !IsGameTypeSingle() added by andy because of Phantom does not have server entity
@@ -972,7 +972,7 @@ public:
 	}
 };
 
-void game_sv_GameState::CleanDelayedEventFor(u16 id_entity_victim)
+void game_sv_GameState::CleanDelayedEventFor(xr_object_id id_entity_victim)
 {
 	EventDeleterPredicate event_deleter(id_entity_victim);
 	m_event_queue->EraseEvents(
@@ -1043,19 +1043,19 @@ RPoint game_sv_GameState::getRP(u16 team_idx, u32 rp_idx)
 		return RPoint();
 };
 
-void game_sv_GameState::teleport_object(NET_Packet& packet, u16 id)
+void game_sv_GameState::teleport_object(NET_Packet& packet, xr_object_id id)
 {
 }
 
-void game_sv_GameState::add_restriction(NET_Packet& packet, u16 id)
+void game_sv_GameState::add_restriction(NET_Packet& packet, xr_object_id id)
 {
 }
 
-void game_sv_GameState::remove_restriction(NET_Packet& packet, u16 id)
+void game_sv_GameState::remove_restriction(NET_Packet& packet, xr_object_id id)
 {
 }
 
-void game_sv_GameState::remove_all_restrictions(NET_Packet& packet, u16 id)
+void game_sv_GameState::remove_all_restrictions(NET_Packet& packet, xr_object_id id)
 {
 }
 
@@ -1181,7 +1181,7 @@ void game_sv_GameState::on_death(CSE_Abstract* e_dest, CSE_Abstract* e_src)
 	if (!creature)
 		return;
 
-	VERIFY(creature->get_killer_id() == ALife::_OBJECT_ID(-1));
+	VERIFY(creature->get_killer_id() == OBJECT_ID_NONE);
 	creature->set_killer_id(e_src->ID);
 }
 

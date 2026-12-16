@@ -23,7 +23,7 @@ void DamageReceiverCollisionCallback(bool& do_colide, bool bo1, dContact& c, SGa
 	IPhysicsShellHolder* o_self = ud_self->ph_ref_object;
 	IPhysicsShellHolder* o_damager = NULL;
 	if (ud_damager)o_damager = ud_damager->ph_ref_object;
-	u16 source_id = o_damager ? o_damager->ObjectID() : u16(-1);
+	xr_object_id source_id = o_damager ? o_damager->ObjectID() : OBJECT_ID_NONE;
 
 	//CPHCollisionDamageReceiver	*dr	= static_cast<CPhysicsShellHolder*>( o_self )->PHCollisionDamageReceiver();
 	ICollisionDamageReceiver* dr = (o_self)->ObjectPhCollisionDamageReceiver();
@@ -122,7 +122,7 @@ void BreakableObjectCollisionCallback(bool&/**do_colide/**/, bool bo1, dContact&
 	                            -c.geom.normal[2] * norm_sign);
 	Fvector pos = Fvector().set(c.geom.pos[0], c.geom.pos[1], c.geom.pos[2]);
 
-	damag_receiver->CollisionHit(u16(-1), u16(-1), c_damage, dir, pos);
+	damag_receiver->CollisionHit(OBJECT_ID_NONE, u16(-1), c_damage, dir, pos);
 
 	//VERIFY( this_object->m_pUnbrokenObject );
 

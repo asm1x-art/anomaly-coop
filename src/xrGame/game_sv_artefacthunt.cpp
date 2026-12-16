@@ -505,7 +505,7 @@ void game_sv_ArtefactHunt::LoadTeams()
 	LoadTeamData("artefacthunt_team2");
 };
 
-BOOL game_sv_ArtefactHunt::OnTouch(u16 eid_who, u16 eid_what, BOOL bForced)
+BOOL game_sv_ArtefactHunt::OnTouch(xr_object_id eid_who, xr_object_id eid_what, BOOL bForced)
 {
 	CSE_Abstract* e_who = m_server->ID_to_entity(eid_who);
 	VERIFY(e_who);
@@ -583,7 +583,7 @@ BOOL game_sv_ArtefactHunt::OnTouch(u16 eid_who, u16 eid_what, BOOL bForced)
 	return inherited::OnTouch(eid_who, eid_what, bForced);
 };
 
-void game_sv_ArtefactHunt::OnDetach(u16 eid_who, u16 eid_what)
+void game_sv_ArtefactHunt::OnDetach(xr_object_id eid_who, xr_object_id eid_what)
 {
 	CSE_Abstract* e_who = m_server->ID_to_entity(eid_who);
 	VERIFY(e_who);
@@ -635,8 +635,8 @@ void game_sv_ArtefactHunt::OnObjectEnterTeamBase(u16 id, u16 zone_team)
 
 			signal_Syncronize();
 
-			xr_vector<u16>& C = eActor->children;
-			xr_vector<u16>::iterator c = std::find(C.begin(), C.end(), m_dwArtefactID);
+			xr_vector<xr_object_id>& C = eActor->children;
+			xr_vector<xr_object_id>::iterator c = std::find(C.begin(), C.end(), m_dwArtefactID);
 			if (C.end() != c)
 			{
 				OnArtefactOnBase(eActor->owner->ID);
@@ -743,7 +743,7 @@ void game_sv_ArtefactHunt::OnArtefactOnBase(ClientID id_who)
 	P.w_begin(M_EVENT);
 	P.w_u32(Device.dwTimeGlobal);
 	P.w_u16(GE_DESTROY);
-	P.w_u16(m_dwArtefactID);
+	P.w_u32(m_dwArtefactID);
 
 	Level().Send(P, net_flags(TRUE,TRUE));
 	//-----------------------------------------------
@@ -930,7 +930,7 @@ bool game_sv_ArtefactHunt::ArtefactSpawn_Allowed()
 	return TRUE;
 };
 
-void game_sv_ArtefactHunt::OnCreate(u16 id_who)
+void game_sv_ArtefactHunt::OnCreate(xr_object_id id_who)
 {
 	inherited::OnCreate(id_who);
 
@@ -1216,7 +1216,7 @@ void game_sv_ArtefactHunt::MoveAllAlivePlayers()
 			m_server->SendTo(l_pC->ID, P, net_flags(TRUE,TRUE));
 			//------------------------------------------------
 			P.B.count = 0;
-			tmpP.w_u16(pA->ID);
+			tmpP.w_u32(pA->ID);
 			tmpP.w_vec3(pA->o_Position);
 			tmpP.w_vec3(pA->o_Angle);
 			//------------------------------------------------
@@ -1292,7 +1292,7 @@ void game_sv_ArtefactHunt::ReplicatePlayersStateToPlayer(ClientID CID)
 			//-----------------------------------------------
 			NET_Packet P;
 			P.B.count = 0;
-			tmpP.w_u16(pA->ID);
+			tmpP.w_u32(pA->ID);
 			tmpP.w_vec3(pA->o_Position);
 			tmpP.w_vec3(pA->o_Angle);
 			//------------------------------------------------

@@ -30,7 +30,7 @@ struct RPoint
 		BlockTime = 0;
 	}
 
-	bool operator ==(const u16& ID) const { return (bBlocked && BlockedByID == ID); }
+	bool operator ==(const xr_object_id& ID) const { return (bBlocked && BlockedByID == ID); }
 };
 
 struct Bonus_Money_Struct
@@ -112,7 +112,7 @@ struct game_PlayerState
 	LPCSTR getName() const { return m_account.name().c_str(); }
 	//void	setName					(LPCSTR s){xr_strcpy(name,s);}
 	void SetGameID(u16 NewID);
-	bool HasOldID(u16 ID);
+	bool HasOldID(xr_object_id ID);
 	bool IsSkip() const { return testFlag(GAME_PLAYER_FLAG_SKIP); }
 
 	s16 frags() const { return m_iRivalKills - m_iSelfKills - m_iTeamKills; }

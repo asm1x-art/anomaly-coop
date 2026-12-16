@@ -40,7 +40,7 @@ private:
 
 protected:
 	//ID персонажа который иницировал действие
-	u16 m_iCurrentParentID;
+	xr_object_id m_iCurrentParentID;
 
 
 	//////////////////////////////////////////////////////////////////////////
@@ -53,8 +53,8 @@ protected:
 	                        const Fvector& dir,
 	                        float fire_disp,
 	                        const CCartridge& cartridge,
-	                        u16 parent_id,
-	                        u16 weapon_id,
+	                        xr_object_id parent_id,
+	                        xr_object_id weapon_id,
 	                        bool send_hit,
 	                        int iShotNum = 0);
 	void SetBulletSpeed(float new_speed) { m_fStartBulletSpeed = new_speed; }
@@ -64,8 +64,8 @@ protected:
 	virtual void FireEnd();
 public:
 	// co-op: a bullet another game fired, as a blank here (no hits): the direction and ricochet seed it flew with there
-	void coop_blank_bullet(const Fvector& pos, const Fvector& dir, const CCartridge& cartridge, u16 parent_id,
-	                       u16 weapon_id, int shot_num, s32 seed);
+	void coop_blank_bullet(const Fvector& pos, const Fvector& dir, const CCartridge& cartridge, xr_object_id parent_id,
+	                       xr_object_id weapon_id, int shot_num, s32 seed);
 	IC BOOL IsWorking() const { return bWorking; }
 	virtual BOOL ParentMayHaveAimBullet() { return FALSE; }
 	virtual bool SOParentIsActor() { return false; }

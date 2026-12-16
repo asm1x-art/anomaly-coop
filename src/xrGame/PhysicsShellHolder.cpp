@@ -549,7 +549,7 @@ ICollisionHitCallback* CPhysicsShellHolder::ObjectGetCollisionHitCallback()
 	return get_collision_hit_callback();
 }
 
-u16 CPhysicsShellHolder::ObjectID() const
+xr_object_id CPhysicsShellHolder::ObjectID() const
 {
 	return ID();
 }

@@ -19,9 +19,10 @@ namespace
 	using namespace spawn_overlays;
 
 	const LPCSTR PACK_MASK = "*.spawn";
-	// Packet version whose layout peek_graph_vertex reads.
-	const u16 PEEKED_SPAWN_VERSION = 128;
-	static_assert(SPAWN_VERSION == PEEKED_SPAWN_VERSION, "peek_graph_vertex mirrors Spawn_Read for version 128; update both");
+	// Packet versions whose layout peek_graph_vertex reads: 128 and 129 differ in the STATE data's end only.
+	const u16 PEEKED_SPAWN_VERSION_MIN = 128;
+	const u16 PEEKED_SPAWN_VERSION = 129;
+	static_assert(SPAWN_VERSION == PEEKED_SPAWN_VERSION, "peek_graph_vertex mirrors Spawn_Read for versions 128-129; update both");
 	static_assert(XRAI_CURRENT_VERSION == 10, "CGameGraphBuilder::readable_version lists the all.spawn layouts the pack readers walk; update it");
 
 	// The level.ai versions the CLevelGraph constructor accepts; keep in sync with it.
@@ -155,20 +156,21 @@ namespace
 	// constructor for script classes). Only the PEEKED_SPAWN_VERSION layout is known here: u32(-1) for an older
 	// packet version (the caller then constructs the entity, Spawn_Read has the legacy branches) or one too short to
 	// hold it.
-	u32 peek_graph_vertex(NET_Packet& packet)
+	u32 peek_graph_vertex(NET_Packet& packet, const bool ids32)
 	{
 		if (!has_bytes(packet, sizeof(Fvector)))
 			return u32(-1);
 		Fvector angle;
 		packet.r_vec3(angle);
-		if (!has_bytes(packet, 4 * sizeof(u16)))
+		const u32 header = sizeof(u16) + 3 * (ids32 ? sizeof(u32) : sizeof(u16)); // RespawnTime, ID, ID_Parent, ID_Phantom
+		if (!has_bytes(packet, header))
 			return u32(-1);
-		packet.r_advance(4 * sizeof(u16)); // RespawnTime, ID, ID_Parent, ID_Phantom
+		packet.r_advance(header);
 		if (!has_bytes(packet, 2 * sizeof(u16)))
 			return u32(-1);
 		const u16 flags = packet.r_u16();
 		const u16 version = packet.r_u16();
-		if (!(flags & M_SPAWN_VERSION) || version != PEEKED_SPAWN_VERSION)
+		if (!(flags & M_SPAWN_VERSION) || version < PEEKED_SPAWN_VERSION_MIN || version > PEEKED_SPAWN_VERSION)
 			return u32(-1);
 		if (!has_bytes(packet, 2 * sizeof(u16) + sizeof(u16)))
 			return u32(-1);
@@ -340,11 +342,11 @@ namespace
 		string64 section;
 		packet.r_stringZ_s(section);
 		packet.r_stringZ_s(name);
-		packet.r_u8();
+		const bool ids32 = packet.r_u8() == SPAWN_HEADER_IDS32;
 		packet.r_u8();
 		Fvector position;
 		packet.r_vec3(position);
-		const u32 pack_vertex_id = peek_graph_vertex(packet);
+		const u32 pack_vertex_id = peek_graph_vertex(packet, ids32);
 		if (pack_vertex_id != u32(-1) && pack_vertex_id < pack.vertex_map.size())
 		{
 			const LPCSTR level_name = pack_level_name(pack, pack_vertex_id);

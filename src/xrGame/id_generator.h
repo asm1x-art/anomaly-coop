@@ -46,6 +46,7 @@ private:
 
 private:
 	u32 m_available_count;
+	u32 m_block_limit; // tfGetID() without an id takes one from the first m_block_limit blocks only
 	SID_Block m_tppBlocks [m_tBlockCount];
 
 private:
@@ -80,10 +81,21 @@ private:
 public:
 	IC CID_Generator()
 	{
+		reset();
+	}
+
+	// all ids free again; in place: with 32-bit ids the generator is too big for a temporary on the stack
+	IC void reset()
+	{
 		m_available_count = 0;
+		m_block_limit = m_tBlockCount;
+		for (u32 j = 0; j < m_tBlockCount; ++j)
+			m_tppBlocks[j].m_tCount = 0;
 		for (VALUE_ID i = tMinValue; ; ++i)
 		{
-			vfFreeID(i, tStartTime);
+			// the invalid id may lie inside the range (object ids: 0xffff stays "none"): never hand it out
+			if (i != tInvalidValueID)
+				vfFreeID(i, tStartTime);
 			if (i >= tMaxValue)
 				break;
 		}
@@ -92,14 +104,24 @@ public:
 			std::reverse(m_tppBlocks[j].m_tpIDs, m_tppBlocks[j].m_tpIDs + m_tppBlocks[j].m_tCount);
 	}
 
+	// how many blocks new ids come from (the ids in use: system.ltx [object_ids]); ids asked for by value (a
+	// save's objects) may lie above
+	IC void set_block_limit(u32 blocks)
+	{
+		m_block_limit = _max(1u, _min(blocks, u32(m_tBlockCount)));
+	}
+
+	IC u32 block_limit() const { return m_block_limit; }
+
 	IC VALUE_ID tfGetID(VALUE_ID tValueID = tInvalidValueID)
 	{
 		if (tInvalidValueID != tValueID)
 			return (tfGetFromBlock(m_tppBlocks[tfGetBlockByValue(tValueID)], tValueID));
 
 		R_ASSERT2(m_available_count, "Not enough IDs");
-		SID_Block* I = std::min_element(m_tppBlocks, m_tppBlocks + m_tBlockCount);
-		VERIFY(I != m_tppBlocks + m_tBlockCount);
+		SID_Block* I = std::min_element(m_tppBlocks, m_tppBlocks + m_block_limit);
+		VERIFY(I != m_tppBlocks + m_block_limit);
+		R_ASSERT2(I->m_tCount, "Not enough IDs (raise system.ltx [object_ids] limit)");
 		return (tfGetFromBlock(*I, tValueID));
 	}
 
@@ -114,6 +136,8 @@ public:
 
 	IC bool is_free(VALUE_ID tValueID) const
 	{
+		if (tValueID == tInvalidValueID || tValueID < tMinValue || tValueID > tMaxValue)
+			return false;
 		const SID_Block& b = m_tppBlocks[(tValueID - tMinValue) / tBlockSize];
 		const TYPE_ID value = TYPE_ID((tValueID - tMinValue) % tBlockSize);
 		return (std::find(b.m_tpIDs, b.m_tpIDs + b.m_tCount, value) != b.m_tpIDs + b.m_tCount);

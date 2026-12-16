@@ -81,7 +81,7 @@ void CLevel::ClientReceive()
 		m_dwRPS += P->B.count;
 		//-----------------------------------------------------
 		u16 m_type;
-		u16 ID;
+		xr_object_id ID;
 		P->r_begin(m_type);
 		switch (m_type)
 		{
@@ -170,7 +170,7 @@ void CLevel::ClientReceive()
 					break;
 				}*/
 				if (OnClient()) break;
-				P->r_u16(ID);
+				P->r_u32(ID);
 				u32 Ping = P->r_u32();
 				CGameObject* O = smart_cast<CGameObject*>(Objects.net_Find(ID));
 				if (0 == O) break;
@@ -222,7 +222,7 @@ void CLevel::ClientReceive()
 				u8 Count = P->r_u8();
 				for (u8 i = 0; i < Count; ++i)
 				{
-					u16 ID = P->r_u16();
+					xr_object_id ID = P->r_u32();
 					Fvector NewPos;
 					P->r_vec3(NewPos);
 					CArtefact* OArtefact = smart_cast<CArtefact*>(Objects.net_Find(ID));
@@ -243,7 +243,7 @@ void CLevel::ClientReceive()
 					Msg("! WARNING: ignoring game event [%d] - game not configured...", m_type);
 					break;
 				}*/
-				P->r_u16(ID);
+				P->r_u32(ID);
 				CObject* O = Objects.net_Find(ID);
 				if (0 == O) break;
 				O->net_ImportInput(*P);

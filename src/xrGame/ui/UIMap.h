@@ -215,7 +215,7 @@ class CUIMiniMapWidget : public CUIWindow
 	shared_str m_spot_shader;
 	shared_str m_global_texture;
 	shared_str m_global_default;
-	xr_map<u16, u32> m_spot_colors;
+	xr_map<xr_object_id, u32> m_spot_colors;
 	xr_set<shared_str> m_hidden_types;
 	bool m_pointers_visible = true;
 	xr_set<shared_str> m_pointer_types;
@@ -280,7 +280,7 @@ public:
 	void set_pointer_texture(LPCSTR texture, float x, float y, float w, float h);
 	void set_pointer_texture(LPCSTR spot_type, LPCSTR texture, float x, float y, float w, float h);
 	void clear_pointer_texture();
-	u16 spot_at(float x, float y);
+	xr_object_id spot_at(float x, float y);
 
 	virtual void Update();
 	virtual void Draw();

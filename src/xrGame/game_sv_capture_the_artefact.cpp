@@ -1620,7 +1620,7 @@ void game_sv_CaptureTheArtefact::DropArtefact(CSE_ActorMP* aOwner, CSE_ALifeItem
 	VERIFY2(artefact, "bad parameter");
 	NET_Packet P;
 	u_EventGen(P, GE_OWNERSHIP_REJECT, aOwner->ID);
-	P.w_u16(artefact->ID);
+	P.w_u32(artefact->ID);
 	if (dropPosition)
 	{
 		P.w_u8(0);
@@ -1704,7 +1704,7 @@ void game_sv_CaptureTheArtefact::ReSpawnArtefacts()
 }
 
 // TRUE=allow ownership, FALSE=denied
-BOOL game_sv_CaptureTheArtefact::OnTouch(u16 eid_who, u16 eid_target, BOOL bForced)
+BOOL game_sv_CaptureTheArtefact::OnTouch(xr_object_id eid_who, xr_object_id eid_target, BOOL bForced)
 {
 	CSE_ActorMP* e_who = smart_cast<CSE_ActorMP*>(m_server->ID_to_entity(eid_who));
 
@@ -1831,7 +1831,7 @@ BOOL game_sv_CaptureTheArtefact::OnTouchItem(CSE_ActorMP* actor, CSE_Abstract* i
 					{
 						NET_Packet P;
 						u_EventGen(P, GE_OWNERSHIP_REJECT, item->ID);
-						P.w_u16(e_child_item->ID);
+						P.w_u32(e_child_item->ID);
 
 						m_server->Process_event_reject(P, m_server->GetServerClient()->ID, 0, item->ID,
 						                               e_child_item->ID);
@@ -1865,7 +1865,7 @@ BOOL game_sv_CaptureTheArtefact::OnTouchItem(CSE_ActorMP* actor, CSE_Abstract* i
 	return TRUE;
 }
 
-void game_sv_CaptureTheArtefact::OnDetach(u16 eid_who, u16 eid_target)
+void game_sv_CaptureTheArtefact::OnDetach(xr_object_id eid_who, xr_object_id eid_target)
 {
 	TeamsMap::iterator te = teams.end();
 	TeamsMap::iterator artefactOfTeam = std::find_if(teams.begin(), te,
@@ -1905,7 +1905,7 @@ void game_sv_CaptureTheArtefact::OnDetach(u16 eid_who, u16 eid_target)
 	OnDetachItem(e_who, e_item);
 }
 
-BOOL game_sv_CaptureTheArtefact::OnActivate(u16 eid_who, u16 eid_target)
+BOOL game_sv_CaptureTheArtefact::OnActivate(xr_object_id eid_who, xr_object_id eid_target)
 {
 	TeamsMap::iterator te = teams.end();
 	TeamsMap::iterator artefactOfTeam = std::find_if(teams.begin(), te,
@@ -1989,7 +1989,7 @@ void game_sv_CaptureTheArtefact::OnDetachItem(CSE_ActorMP* actor, CSE_Abstract* 
 	if (item->m_tClassID == CLSID_OBJECT_PLAYERS_BAG)
 	{
 		//move all items from player to rukzak
-		xr_vector<u16>::const_iterator it_e = actor->children.end();
+		xr_vector<xr_object_id>::const_iterator it_e = actor->children.end();
 
 		xr_vector<CSE_Abstract*> to_transfer;
 		xr_vector<CSE_Abstract*> to_destroy;
@@ -1997,7 +1997,7 @@ void game_sv_CaptureTheArtefact::OnDetachItem(CSE_ActorMP* actor, CSE_Abstract* 
 		// may be there is a sense to move next invokation into the ProcessDeath method...
 		FillDeathActorRejectItems(actor, to_reject);
 
-		for (xr_vector<u16>::const_iterator it = actor->children.begin();
+		for (xr_vector<xr_object_id>::const_iterator it = actor->children.begin();
 		     it != it_e; ++it)
 		{
 			u16 ItemID = *it;
@@ -2067,7 +2067,7 @@ void game_sv_CaptureTheArtefact::MoveArtefactToPoint(CSE_ALifeItemArtefact* arte
 	NET_Packet MovePacket;
 	MovePacket.w_begin(M_MOVE_ARTEFACTS);
 	MovePacket.w_u8(1);
-	MovePacket.w_u16(artefact->ID);
+	MovePacket.w_u32(artefact->ID);
 	MovePacket.w_vec3(toPoint.P);
 	m_server->SendBroadcast(BroadcastCID, MovePacket, net_flags(TRUE, TRUE));
 	//and to all clients, because it will freeze and will not send updates...
@@ -2106,7 +2106,7 @@ void game_sv_CaptureTheArtefact::MoveLifeActors()
 			if (l_pC->ps->testFlag(GAME_PLAYER_FLAG_VERY_VERY_DEAD))
 				return;
 			VERIFY2(tempPacket.w_tell() < (NET_PacketSizeLimit - 256), "max packet size exceeds !");
-			tempPacket.w_u16(l_pC->owner->ID);
+			tempPacket.w_u32(l_pC->owner->ID);
 			tempPacket.w_vec3(l_pC->owner->o_Position);
 			tempPacket.w_vec3(l_pC->owner->o_Angle);
 			++lifeActors;
@@ -2522,12 +2522,12 @@ BOOL game_sv_CaptureTheArtefact::OnPreCreate(CSE_Abstract* E)
 	return inherited::OnPreCreate(E);
 }
 
-void game_sv_CaptureTheArtefact::OnCreate(u16 eid_who)
+void game_sv_CaptureTheArtefact::OnCreate(xr_object_id eid_who)
 {
 	inherited::OnCreate(eid_who);
 }
 
-void game_sv_CaptureTheArtefact::OnDestroyObject(u16 eid_who)
+void game_sv_CaptureTheArtefact::OnDestroyObject(xr_object_id eid_who)
 {
 	if (eid_who == m_dwSM_CurViewEntity && m_bSpectatorMode)
 	{
@@ -2537,7 +2537,7 @@ void game_sv_CaptureTheArtefact::OnDestroyObject(u16 eid_who)
 	m_item_respawner.check_to_delete(eid_who);
 }
 
-void game_sv_CaptureTheArtefact::OnPostCreate(u16 id_who)
+void game_sv_CaptureTheArtefact::OnPostCreate(xr_object_id id_who)
 {
 	inherited::OnPostCreate(id_who);
 	CSE_Abstract* entity = get_entity_from_eid(id_who);
