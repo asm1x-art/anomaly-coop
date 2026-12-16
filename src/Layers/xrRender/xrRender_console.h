@@ -111,6 +111,8 @@ extern ECORE_API int ps_r__dlss_jitter_conf; // test: flip the jitter's signs DL
 extern ECORE_API float ps_r__dlss_reset_distance; // metres the camera may move in one frame before DLSS starts anew
 extern ECORE_API int ps_r__mt_cull; // R4: static geometry culling on the render pool (r__dsgraph_build_mt.cpp)
 extern ECORE_API int ps_r__mt_cull_items; // r__mt_cull: subtrees a sector's hierarchy is split into
+extern ECORE_API int ps_r__mt_particles; // big particle effects' vertices filled on the render pool (ParticleEffect.cpp)
+extern ECORE_API int ps_r__mt_particles_min; // r__mt_particles: from this many particles in one effect
 extern ECORE_API float ps_r2_sun_cascade_min_fov; // the sun cascades are fitted to at least this field of view (zoomed scopes) // the world drawn at this share of the screen's size, stretched (vid_restart)
 
 enum
