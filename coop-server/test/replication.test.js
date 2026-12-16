@@ -8,7 +8,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { startServer } from '../src/server.js';
 import { M, encodeText } from '../src/protocol.js';
-import { createOutbox, createNetStats, encodeDelta, applyDelta, HELI_ENTITY } from '../src/replication.js';
+import { createOutbox, createNetStats, encodeDelta, applyDelta, HELI_ENTITY, splitActorState, withStrings } from '../src/replication.js';
 import { simGame, roundTrip, actorState, npcWorld, npcStates, npcBlob, npcReceiver } from '../bench/netsim.js';
 
 const options = (net = {}, extra = {}) => ({ port: 0, host: '127.0.0.1', log: () => {}, net, ...extra,
@@ -290,6 +290,99 @@ test('a game that handles nothing (its ACK stands still) gets states held back, 
     await wait(60);
     await roundTrip(b);
     assert.equal(xs.at(-1), 109);
+  } finally {
+    closeAll(server);
+  }
+});
+
+// a PEER_STATE's model, item and faction, null when it came without them
+function peerStrings(p) {
+  const levelAt = p.indexOf(0, 4) + 1;
+  const flagAt = p.indexOf(0, levelAt) + 1 + 46;
+  if (!p[flagAt]) return null;
+  const out = [];
+  for (let at = flagAt + 1, i = 0; i < 3; i++) {
+    const end = p.indexOf(0, at);
+    out.push(p.toString('latin1', at, end));
+    at = end + 1;
+  }
+  return out;
+}
+
+test('player state: split into the numbers and the strings, put back together as it was', () => {
+  const full = actorState('l01_escape', [1, 2, 3], 0.5);
+  const { state, strings } = splitActorState(full);
+  assert.ok(strings && state.length + strings.length === full.length);
+  assert.equal(state.at(-1), 0);
+  assert.deepEqual(withStrings(state, strings), full);
+  assert.equal(splitActorState(actorState('l01_escape', [1, 2, 3], 0.5, { strings: false })).strings, null);
+  const old = Buffer.concat([Buffer.from('l01_escape\0'), Buffer.alloc(16)]); // shorter than SLook: as it is
+  assert.deepEqual(splitActorState(old), { state: old, strings: null });
+});
+
+test('player state: model, item and faction go to a game once, again when they change or a newcomer comes', async () => {
+  const server = await startServer(options({ peer_strings_ms: 60000 }));
+  const { port } = server.address();
+  try {
+    const a = await game(port, 'a');
+    const b = await game(port, 'b');
+    b.send(M.ACTOR_STATE, actorState('l01_escape', [5, 0, 0], 0));
+    await roundTrip(b);
+    const seen = [];
+    b.on(M.PEER_STATE, (p) => p.readUInt32LE(0) === a.id && seen.push(peerStrings(p)));
+    a.send(M.ACTOR_STATE, actorState('l01_escape', [0, 0, 0], 0));
+    for (let i = 1; i < 5; i++) a.send(M.ACTOR_STATE, actorState('l01_escape', [i, 0, 0], 0, { strings: i % 2 === 0 }));
+    const knife = ['actors\\stalker_neutral\\stalker_neutral_1', 'wpn_knife', 'actor_stalker'];
+    a.send(M.ACTOR_STATE, actorState('l01_escape', [5, 0, 0], 0, { look: knife }));
+    a.send(M.ACTOR_STATE, actorState('l01_escape', [6, 0, 0], 0, { strings: false }));
+    await roundTrip(a);
+    await roundTrip(b);
+    assert.equal(seen.length, 7);
+    assert.equal(seen[0][1], 'wpn_ak74');
+    assert.deepEqual(seen.slice(1, 5), [null, null, null, null]); // the same strings again: not passed on
+    assert.deepEqual(seen[5], knife);
+    assert.equal(seen[6], null);
+    // a newcomer gets them with the first state it hears
+    const c = await game(port, 'c', { keep: true });
+    await roundTrip(c);
+    const first = c.kept.find(([type, p]) => type === M.PEER_STATE && p.readUInt32LE(0) === a.id);
+    assert.deepEqual(peerStrings(first[1]), knife);
+  } finally {
+    closeAll(server);
+  }
+});
+
+test('actions and hits: seen ones only on the sender\'s level, the world\'s (bodies, things, grudges, falls) everywhere', async () => {
+  const server = await startServer(options({}, { hostSecret: 'f00d' }));
+  const { port } = server.address();
+  try {
+    const a = await game(port, 'a');
+    const b = await game(port, 'b');
+    const c = await game(port, 'c');
+    const h = await game(port, 'h', { secret: 'f00d' });
+    a.send(M.ACTOR_STATE, actorState('l01_escape', [0, 0, 0], 0));
+    b.send(M.ACTOR_STATE, actorState('l01_escape', [5, 0, 0], 0));
+    c.send(M.ACTOR_STATE, actorState('l02_garbage', [0, 0, 0], 0));
+    for (const g of [a, b, c, h]) await roundTrip(g);
+    const got = new Map([[b, []], [c, []], [h, []]]);
+    for (const [g, list] of got) {
+      g.on(M.ACTOR_ACTION, (p) => list.push(`action ${p[4]}`));
+      g.on(M.COOP_HIT, (p) => list.push(`hit ${p[4]}`));
+    }
+    for (const kind of [0, 3, 9, 10, 11, 12, 13]) a.send(M.ACTOR_ACTION, Buffer.from([kind, 0, 0, 0, 0]));
+    for (const kind of [0, 1, 2, 3]) a.send(M.COOP_HIT, Buffer.from([kind, 0, 0, 0, 0]));
+    await roundTrip(a);
+    for (const g of [b, c, h]) await roundTrip(g);
+    const world = ['action 9', 'action 10', 'action 11', 'action 13', 'hit 2', 'hit 3'];
+    assert.deepEqual(got.get(b), ['action 0', 'action 3', 'action 9', 'action 10', 'action 11', 'action 12', 'action 13',
+      'hit 0', 'hit 1', 'hit 2', 'hit 3']);
+    assert.deepEqual(got.get(c), world);
+    assert.deepEqual(got.get(h), world);
+    // from a game on no level (the host), everything to everyone
+    h.send(M.ACTOR_ACTION, Buffer.from([0, 0, 0, 0, 0]));
+    await roundTrip(h);
+    await roundTrip(c);
+    assert.equal(got.get(c).at(-1), 'action 0');
   } finally {
     closeAll(server);
   }

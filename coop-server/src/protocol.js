@@ -1,8 +1,9 @@
 // Wire format shared with the engine (src/xrGame/coop/coop_net.h):
 // u32 size | NET_Packet bytes (u16 type | payload), little-endian.
 
-export const PROTOCOL_VERSION = 29; // 28: 32-bit object ids (u32 wherever a message carries one); 29: NPCs replicated by the
-                                    // server (NPC_STATES in blocks, NPC_REPL: replication.js)
+export const PROTOCOL_VERSION = 30; // 28: 32-bit object ids (u32 wherever a message carries one); 29: NPCs replicated by the
+                                    // server (NPC_STATES in blocks, NPC_REPL: replication.js); 30: a player's model, item and
+                                    // faction in ACTOR_STATE only when they change
 
 // engine id generator (xrServer::id_generator_type): blocks of 256 ids; the game says how many it uses (its
 // system.ltx [object_ids] limit), at most ID_BLOCK_MAX (OBJECT_ID_CAPACITY / 256)
@@ -15,7 +16,7 @@ export const M = {
   WELCOME: 2, // s->c: u32 client id
   PING: 3,    // c->s: u32 client time (ms), u32 the client's last round trip (ms), for the admin page
   PONG: 4,    // s->c: u32 echoed client time (ms)
-  ACTOR_STATE: 5, // c->s: stringZ level, vec3 position (f32 x, y, z), f32 yaw
+  ACTOR_STATE: 5, // c->s: stringZ level, vec3 position (f32 x, y, z), f32 yaw, then SLook (replication.js splitActorState)
   PEER_STATE: 6,  // s->c: u32 id, stringZ name, then ACTOR_STATE payload
   PEER_LEFT: 7,   // s->c: u32 id
   ENTITY_DEATH: 8, // c->s->others: u32 object id, stringZ section, u32 killer id, where the body lies (vec3, u16, u32)

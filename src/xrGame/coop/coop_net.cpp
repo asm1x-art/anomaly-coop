@@ -457,7 +457,7 @@ namespace coop
 			if (P.r_elapsed())
 			{
 				read_look(P, peer.look);
-				peer.has_look = true;
+				peer.has_look = peer.look.visual.size() > 0; // its model comes with the first state the server gives us
 			}
 			peer.last_update = Device.dwTimeContinual;
 			if (inserted)

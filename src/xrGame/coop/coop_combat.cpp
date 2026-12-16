@@ -43,6 +43,8 @@ namespace coop
 	static const float SNAP_DISTANCE = 5.f;
 	static const float FOLLOW_RATE = 12.f;
 
+	// the server passes eHitNpc and eHitPlayer to the games on the sender's level only, eGrudge and eFallen to all
+	// (WORLD_HITS in coop-server/src/replication.js, by number)
 	enum EHitKind : u8
 	{
 		eHitNpc,    // u32 NPC id, SHit: our player hit an NPC another game runs

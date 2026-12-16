@@ -10,7 +10,8 @@ import { WORLD, RULES, FACTION_NAMES, setSetting, setFaction, saveLabel, yesNo, 
 import { createClock } from './clock.js';
 import { createBuildCheck } from './builds.js';
 import { createNews, NEWS_FACT, DEFAULT_NEWS_TYPES } from './news.js';
-import { NET_DEFAULTS, createNetStats, countIn, createOutbox, createNpcReplication, parseNpcStates } from './replication.js';
+import { NET_DEFAULTS, createNetStats, countIn, createOutbox, createNpcReplication, parseNpcStates, splitActorState, withStrings,
+  WORLD_ACTIONS, WORLD_HITS } from './replication.js';
 
 const PUBLIC_NEWS = 30; // the newest news in the public status
 
@@ -67,9 +68,11 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
     for (const [id, c] of clients) if (id !== fromId) c.send(type, payload, fromId);
   };
   // where a player is, to the others: those on its level (and the host) every time, the rest once a
-  // peer_other_level_ms, and at once when the player is on another level than they last heard
+  // peer_other_level_ms, and at once when the player is on another level than they last heard. Its model, item and
+  // faction (client.strings) only to those who have not had them (or not for peer_strings_ms)
   const relayPeerState = (id, client) => {
-    const payload = peerState(id, client);
+    const bare = peerState(id, client, false);
+    let full = null;
     const now = Date.now();
     for (const [cid, c] of clients) {
       if (cid === id) continue;
@@ -80,12 +83,37 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
         continue;
       }
       c.peerSent.set(id, { level: client.level, at: now });
-      c.out.state(`peer:${id}`, id, M.PEER_STATE, payload);
+      const had = c.peerStrings.get(id);
+      if (!client.strings || (had && had.version === client.stringsVersion && now - had.at < netCfg.peer_strings_ms))
+        c.out.state(`peer:${id}`, id, M.PEER_STATE, bare);
+      else {
+        const version = client.stringsVersion;
+        c.out.state(`peer:${id}`, id, M.PEER_STATE, (full ??= peerState(id, client)),
+          () => c.peerStrings.set(id, { version, at: Date.now() }));
+      }
+    }
+  };
+  // ACTOR_ACTION, COOP_HIT: what changes the world to everyone, what is only seen or felt on a level to the games on
+  // the sender's level (everyone while the sender is on none)
+  const relayAction = (id, client, type, payload) => {
+    const relayed = Buffer.concat([u32(id), payload]);
+    const world = (type === M.ACTOR_ACTION ? WORLD_ACTIONS : WORLD_HITS).has(payload[0]);
+    for (const [cid, c] of clients) {
+      if (cid === id) continue;
+      if (!world && client.level && c.level !== client.level) {
+        netStats.skipped++;
+        continue;
+      }
+      c.send(type, relayed, id);
     }
   };
   // a player's states nobody is to get any more (it left the world): those held for the others go
   const forgetStates = (id) => {
-    for (const c of clients.values()) c.out.forget(id);
+    for (const c of clients.values()) {
+      c.out.forget(id);
+      c.peerStrings.delete(id); // its strings again with its next state: a game may have dropped the player
+      c.peerSent.delete(id);
+    }
   };
   // the facts about one player (coop_relations.script): "grudge:<squad>:<player>", "penalty:<player>:<faction>"
   const forgetPlayerFacts = (name) => {
@@ -99,7 +127,8 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
     }
     if (gone) log(`'${name}' has no character: ${gone} fact(s) about the old one dropped`);
   };
-  const peerState = (id, c) => Buffer.concat([u32(id), stringZ(c.name), c.state]);
+  const peerState = (id, c, strings = true) => Buffer.concat([u32(id), stringZ(c.name),
+    strings ? withStrings(c.state, c.strings) : c.state]);
   // the sim master runs offline A-Life and world spawns for empty levels, and saves the world: the host once it
   // runs the world; else the longest-connected player in the world (ids only grow), or anyone while nobody is in it
   const masterId = () => {
@@ -832,7 +861,7 @@ tests=1` : ''));
             return refuse(REFUSED.FULL, max);
           }
           client = { send, out, name, state: null, host: isHost, socket, since: Date.now(), drop: link.drop,
-            peerSent: new Map(), npcView: new Map(), where: null };
+            peerSent: new Map(), peerStrings: new Map(), npcView: new Map(), where: null, strings: null, stringsVersion: 0 };
           clients.set(id, client);
           names.set(id, name);
           storage.saveClientNames(names);
@@ -865,8 +894,11 @@ tests=1` : ''));
           send(M.TIME, timePayload());
           if (levels.size) send(M.LEVELS, levelsPayload());
           // let the newcomer see players who are standing still
-          for (const [otherId, other] of clients)
-            if (otherId !== id && other.state) send(M.PEER_STATE, peerState(otherId, other));
+          for (const [otherId, other] of clients) {
+            if (otherId === id || !other.state) continue;
+            send(M.PEER_STATE, peerState(otherId, other));
+            if (other.strings) client.peerStrings.set(otherId, { version: other.stringsVersion, at: Date.now() });
+          }
           break;
         }
         case M.ACK:
@@ -887,7 +919,14 @@ tests=1` : ''));
             }
             break;
           }
-          client.state = Buffer.from(payload);
+          { // its model, item and faction come only when they change (protocol 30): kept apart
+            const { state, strings } = splitActorState(payload);
+            client.state = state;
+            if (strings && !strings.equals(client.strings ?? Buffer.alloc(0))) {
+              client.strings = strings;
+              client.stringsVersion = (client.stringsVersion ?? 0) + 1;
+            }
+          }
           { // where its player is, for the NPCs near it (replication.js)
             const at = payload.indexOf(0) + 1;
             client.where = at > 0 && payload.length >= at + 12 ?
@@ -1266,7 +1305,7 @@ tests=1` : ''));
         case M.ACTOR_ACTION:
         case M.COOP_HIT:
           // receivers need to know whose actor "the sender's actor" is
-          broadcast(id, type, Buffer.concat([u32(id), payload]));
+          if (payload.length) relayAction(id, client, type, payload);
           break;
         default:
           log(`[${id}] unknown message type ${type}`);
@@ -1291,6 +1330,7 @@ tests=1` : ''));
       links.delete(link);
       if (!clients.has(id)) return;
       clients.delete(id);
+      forgetStates(id);
       if (!client.host && client.inWorld) leaving(client);
       if (client.host) {
         hostId = null;

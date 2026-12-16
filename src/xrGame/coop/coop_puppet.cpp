@@ -174,6 +174,8 @@ namespace coop
 		return it != g_motion_index.end() ? it->second : u16(-1);
 	}
 
+	static bool g_strings_due = true; // write_look's strings with the next state, whatever changed
+
 	void write_look(NET_Packet& P)
 	{
 		CActor* actor = g_actor;
@@ -222,9 +224,7 @@ namespace coop
 		}
 		P.w_u8(torso_seq);
 
-		P.w_stringZ(actor->cNameVisual());
 		CInventoryItem* item = actor->inventory().ActiveItem();
-		P.w_stringZ(item ? item->object().cNameSect() : shared_str(""));
 		CWeapon* weapon = smart_cast<CWeapon*>(item);
 		P.w_u8(weapon ? weapon->GetAddonsState() : 0);
 
@@ -239,8 +239,32 @@ namespace coop
 		if (g_downed)
 			flags |= SLook::eDowned;
 		P.w_u8(flags);
-		P.w_stringZ(actor->CharacterInfo().Community().id());
 		P.w_u8(u8(iFloor(actor->ROS()->get_luminocity() * 255.f + .5f))); // 0..1 (CROS_impl)
+
+		// the strings (model, item in hands, faction) only when they change, and every STRINGS_MS: the server keeps
+		// them and gives them to each game that has not had them (coop-server/src/replication.js, protocol 30)
+		static const u32 STRINGS_MS = 2000;
+		static shared_str sent_visual, sent_item, sent_community;
+		static u32 sent_at = 0;
+		if (g_strings_due) // a new connection: the server has none of ours yet
+			sent_at = Device.dwTimeContinual - STRINGS_MS;
+		g_strings_due = false;
+		const shared_str visual = actor->cNameVisual();
+		const shared_str section = item ? item->object().cNameSect() : shared_str("");
+		const shared_str community = actor->CharacterInfo().Community().id();
+		const bool strings = visual != sent_visual || section != sent_item || community != sent_community ||
+			Device.dwTimeContinual - sent_at >= STRINGS_MS;
+		P.w_u8(strings ? 1 : 0);
+		if (strings)
+		{
+			P.w_stringZ(visual);
+			P.w_stringZ(section);
+			P.w_stringZ(community);
+			sent_visual = visual;
+			sent_item = section;
+			sent_community = community;
+			sent_at = Device.dwTimeContinual;
+		}
 	}
 
 	void read_look(NET_Packet& P, SLook& look)
@@ -254,12 +278,16 @@ namespace coop
 		look.torso = P.r_u16();
 		look.head = P.r_u16();
 		look.torso_seq = P.r_u8();
-		P.r_stringZ(look.visual);
-		P.r_stringZ(look.item);
 		look.item_addons = P.r_u8();
 		look.flags = P.r_u8();
-		P.r_stringZ(look.community);
 		look.luminocity = P.r_u8();
+		// the strings come only when they change (or the server sees we have not had them): else ours stay
+		if (P.r_u8())
+		{
+			P.r_stringZ(look.visual);
+			P.r_stringZ(look.item);
+			P.r_stringZ(look.community);
+		}
 	}
 
 	void on_actor_shot(const CWeapon& weapon, bool launcher)
@@ -784,6 +812,7 @@ namespace coop
 
 	void clear_puppets()
 	{
+		g_strings_due = true;
 		for (auto& [id, puppet] : g_puppets)
 			xr_delete(puppet);
 		g_puppets.clear();

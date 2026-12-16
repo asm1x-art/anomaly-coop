@@ -16,7 +16,8 @@ namespace coop
 		M_WELCOME = 2,     // s->c: u32 client id
 		M_PING = 3,        // c->s: u32 client time (ms), u32 our last round trip (ms), for the server's admin page
 		M_PONG = 4,        // s->c: u32 echoed client time (ms)
-		M_ACTOR_STATE = 5, // c->s: stringZ level, vec3 position, float yaw, then SLook (coop_puppet.cpp)
+		M_ACTOR_STATE = 5, // c->s: stringZ level, vec3 position, float yaw, then SLook (coop_puppet.cpp write_look): its
+		                   // numbers, u8 1 and its strings (model, item, faction) when they changed or every 2 s, else 0
 		M_PEER_STATE = 6,  // s->c: u32 id, stringZ name, then M_ACTOR_STATE payload
 		M_PEER_LEFT = 7,   // s->c: u32 id
 		M_ENTITY_DEATH = 8, // c->s->others: u32 object id, stringZ section, u32 killer id, where the body lies
@@ -37,10 +38,12 @@ namespace coop
 		M_WORLD_DONE = 20,      // c->s: upload complete; s->c: stringZ owner, u32 revision
 		M_CHARACTER = 21,       // both: stringZ level, u16 game vertex, u32 level vertex, vec3 position, float yaw, u32 money, float health
 		M_SETTINGS = 22,        // s->c: stringZ "key=value" lines, world settings and allowed factions (coop-server/src/settings.js)
-		M_ACTOR_ACTION = 23,    // c->s: u8 EActorAction, its data; relayed with the sender's id like M_ITEM_PARENT (coop_puppet.cpp)
+		M_ACTOR_ACTION = 23,    // c->s: u8 EActorAction, its data; relayed with the sender's id like M_ITEM_PARENT (coop_puppet.cpp), to
+		                        // the games on the sender's level only, but the world's kinds (replication.js WORLD_ACTIONS)
 		M_NPC_STATES = 24,      // c->s: the level's authority's NPCs: stringZ level, u16 snapshot, u8 part, u8 parts, u16 count,
 		                        // per NPC u32 id, u16 size, its state (coop_npc.cpp); the server keeps them, see M_NPC_REPL
-		M_COOP_HIT = 25,        // c->s: u8 kind, u32 target, SHit, a grudge or a fall; for the other games, relayed the same way (coop_combat.cpp)
+		M_COOP_HIT = 25,        // c->s: u8 kind, u32 target, SHit, a grudge or a fall; for the other games, relayed the same way
+		                        // (coop_combat.cpp): hits to the sender's level only, grudges and falls to all (WORLD_HITS)
 		// groups of players, kept by the server by character name (coop-server/src/server.js)
 		M_GROUP = 26,           // c->s: u8 EGroupAction, u32 peer id (invite, accept, decline) or stringZ name (kick)
 		M_GROUP_INVITE = 27,    // s->c: u32 inviter id, stringZ inviter name
@@ -126,7 +129,8 @@ namespace coop
 		eGroupStory, // the leader: the group shares its story or stops (coop_story.script)
 	};
 
-	const u16 PROTOCOL_VERSION = 29; // 28: 32-bit object ids; 29: NPCs replicated by the server (M_NPC_REPL)
+	const u16 PROTOCOL_VERSION = 30; // 28: 32-bit object ids; 29: NPCs replicated by the server (M_NPC_REPL); 30: a
+	                                 // player's strings in M_ACTOR_STATE only when they change
 
 	// How a peer's character looks and moves, for its puppet (coop_puppet.cpp)
 	struct SLook

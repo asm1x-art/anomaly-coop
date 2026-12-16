@@ -25,12 +25,14 @@ const u32 = (v) => {
 
 // A game connected to the server. bandwidth (bytes/s, 0: unlimited): it reads no faster, as a slow link would let it.
 // latencyMs: what it reads is handled that much later.
-export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 0, ack = true } = {}) {
+// keep: every message it gets is kept in game.kept ([type, payload]), those that come with the welcome too
+export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 0, ack = true, keep = false } = {}) {
   const socket = net.connect(port, '127.0.0.1');
   socket.setNoDelay(true);
   const game = {
     name, socket, id: null,
     got: {},             // type -> { messages, bytes }
+    kept: [],
     handlers: new Map(), // type -> [fn(payload)]
     send: (type, payload = Buffer.alloc(0)) => socket.write(encode(type, payload)),
     on(type, fn) {
@@ -47,6 +49,7 @@ export function simGame(port, name, { secret = null, bandwidth = 0, latencyMs = 
   let handled = 0; // bytes of messages handled, as the engine counts them for M.ACK
   const handle = (type, payload) => {
     handled = (handled + payload.length + 6) >>> 0;
+    if (keep) game.kept.push([type, payload]);
     const t = (game.got[type] ??= { messages: 0, bytes: 0 });
     t.messages++;
     t.bytes += payload.length + 6;
@@ -95,10 +98,27 @@ export function roundTrip(game) {
   });
 }
 
-// ACTOR_STATE as the engine writes it: level, where, where it looks, then SLook
-export function actorState(level, [x, y, z3], yaw, { pitch = 0, legs = 3, torso = 7, head = 1, seq = 0 } = {}) {
+const LOOK_STRINGS = ['actors\\stalker_neutral\\stalker_neutral_1', 'wpn_ak74', 'actor_stalker'];
+
+// ACTOR_STATE as the engine writes it (protocol 30): level, where, where it looks, SLook's numbers, then its strings
+// (model, item, faction) only with strings: true (the game sends them when they change and every 2 s)
+export function actorState(level, [x, y, z3], yaw, { pitch = 0, legs = 3, torso = 7, head = 1, seq = 0, strings = true,
+  look = LOOK_STRINGS } = {}) {
   return Buffer.concat([z(level), f32(x, y, z3, yaw), f32(pitch, yaw, 0.1, pitch, 0), u16(legs), u16(torso), u16(head),
-    u8(seq), z('actors\\stalker_neutral\\stalker_neutral_1'), z('wpn_ak74'), u8(0), u8(0), z('actor_stalker'), u8(140)]);
+    u8(seq), u8(0), u8(0), u8(140), u8(strings ? 1 : 0), ...(strings ? look.map(z) : [])]);
+}
+
+// protocol 29's ACTOR_STATE: the strings in the middle, every time
+export function actorStateLegacy(level, [x, y, z3], yaw) {
+  return Buffer.concat([z(level), f32(x, y, z3, yaw), f32(0, yaw, 0.1, 0, 0), u16(3), u16(7), u16(1),
+    u8(0), z(LOOK_STRINGS[0]), z(LOOK_STRINGS[1]), u8(0), u8(0), z(LOOK_STRINGS[2]), u8(140)]);
+}
+
+// a shot as the engine sends it: ACTOR_ACTION eShot, then eBullets (u32 no NPC, weapon, ammo, SCartridgeParam (7 f32,
+// as the engine's struct), u8 flags, vec3, f32 speed, u8 count, per bullet vec3 + s32 seed)
+export function shot() {
+  return [Buffer.from([0, 0]), Buffer.concat([u8(3), u32(0xffff), z('wpn_ak74'), z('ammo_5.45x39_fmj'),
+    Buffer.alloc(28), u8(0), f32(0, 1, 0, 800), u8(1), f32(0, 0, 1), u32(12345)])];
 }
 
 // A level's NPCs as the authority's game has them, moving on with step(dt): some walk, some aim, motions play on

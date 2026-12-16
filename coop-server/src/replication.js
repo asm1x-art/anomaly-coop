@@ -7,6 +7,8 @@ import { encode } from './protocol.js';
 // server.cfg [net] (config.js), the defaults
 export const NET_DEFAULTS = {
   peer_other_level_ms: 1000, // a player on another level (or in the menu) hears where a player is this often at most
+  peer_strings_ms: 5000,     // a player's model, item in hands and faction go to each game when they change, and at
+                             // least this often (protocol 30)
   host_npc_ms: 1000,         // the host gets each NPC this often (it only keeps track of the squads)
   congest_kb: 64,            // a game's link with more than this waiting to go out is backed up: states wait for it
   inflight_kb: 16,           // ... or with more than this sent and not yet handled by the game, as its ACKs say (the
@@ -59,7 +61,10 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
   const flush = () => {
     const all = [...held.values()];
     held.clear();
-    for (const h of all) write(h.type, h.payload);
+    for (const h of all) {
+      write(h.type, h.payload);
+      h.onWrite?.();
+    }
   };
   // held ones go once the backlog is down again: on 'drain', or (a backlog under the socket's own high-water mark
   // brings no 'drain') when a look a moment later finds it so
@@ -83,13 +88,15 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
       if (from !== null && held.size) forget(from);
       write(type, payload);
     },
-    state(key, from, type, payload) {
+    // onWrite: called once it is really written (a held one may be dropped instead)
+    state(key, from, type, payload, onWrite = null) {
       if (!backedUp() && !held.has(key)) {
         write(type, payload);
+        onWrite?.();
         return true;
       }
       if (held.has(key)) stats.replaced++;
-      held.set(key, { from, type, payload });
+      held.set(key, { from, type, payload, onWrite });
       stats.held++;
       timer ??= setTimeout(check, FLUSH_CHECK_MS);
       return false;
@@ -104,6 +111,43 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
     heldCount: () => held.size,
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// A player's state (protocol 30). ACTOR_STATE: stringZ level, vec3, f32 yaw, then SLook's numbers (5 f32, 3 u16, u8
+// torso seq, u8 addons, u8 flags, u8 luminocity), u8 1 when its strings follow (stringZ model, item in hands, faction;
+// the game sends them when they change and every 2 s), else 0. The server keeps the newest strings and puts them into a
+// game's PEER_STATE when that game has not had them (peer_strings_ms at the latest), so most states go without.
+const LOOK_FLAG_AT = 16 + 30; // from the end of the level's name: where, yaw, SLook's numbers
+
+// { state: the payload with no strings (its flag 0), strings: the three strings' bytes or null }
+export function splitActorState(payload) {
+  const at = payload.indexOf(0) + 1 + LOOK_FLAG_AT;
+  if (at <= LOOK_FLAG_AT || payload.length <= at) return { state: payload, strings: null }; // an older layout
+  const state = Buffer.from(payload.subarray(0, at + 1));
+  state[at] = 0;
+  return { state, strings: payload[at] ? Buffer.from(payload.subarray(at + 1)) : null };
+}
+
+// a state as splitActorState gave it, with the strings put back in
+export function withStrings(state, strings) {
+  const at = state.indexOf(0) + 1 + LOOK_FLAG_AT;
+  if (!strings || at <= LOOK_FLAG_AT || state.length !== at + 1) return state;
+  const full = Buffer.concat([state, strings]);
+  full[at] = 1;
+  return full;
+}
+
+// ACTOR_ACTION kinds (coop_puppet.h EActorAction) that change the world, not just what is seen on a level: every game
+// gets them; the others only the games on the sender's level (or all, while it is on none: the host, the menu)
+export const WORLD_ACTIONS = new Set([
+  9,  // eBodyRest: a body lies still, where it is in every game's A-Life
+  10, // ePropRest: a thing lies still, in every game's A-Life
+  11, // eGlassBreak: a pane broke (only an online one breaks; cheap, kept world-wide to be safe)
+  13, // eHeliBreak: a helicopter broke into pieces, the world's
+]);
+// COOP_HIT kinds (coop_combat.cpp EHitKind) for every game: eGrudge (a squad's grudge against a player), eFallen (a
+// player fell: squads settle with them). eHitNpc and eHitPlayer only matter on the sender's level.
+export const WORLD_HITS = new Set([2, 3]);
 
 // ---------------------------------------------------------------------------------------------------------------
 // NPCs (protocol 29). A level's authority sends its online NPCs as blocks of bytes, one per NPC, in the engine's own
