@@ -26,6 +26,7 @@
 #include "alife_object_registry.h"
 #include "CustomOutfit.h"
 #include "Bolt.h"
+#include "coop/coop_net.h"
 #include "string_table.h"
 
 CInventoryOwner::CInventoryOwner()
@@ -374,6 +375,12 @@ void CInventoryOwner::spawn_supplies()
 	CGameObject* game_object = smart_cast<CGameObject*>(this);
 	VERIFY(game_object);
 	if (smart_cast<CBaseMonster*>(this)) return;
+
+	// Co-op: an NPC's bolt is each game's own (made here as the NPC comes online, never sent nor saved), so a body
+	// coming online gets none: the others' copies of the body would hold another one or none
+	const CEntityAlive* alive = smart_cast<const CEntityAlive*>(this);
+	if (coop::is_link_up() && alive && !alive->g_Alive())
+		return;
 
 	if (use_bolts())
 		Level().spawn_item("bolt", game_object->Position(), game_object->ai_location().level_vertex_id(),
