@@ -328,8 +328,21 @@ void CObjectHandlerPlanner::update()
 	inherited::update();
 }
 
+u32 CObjectHandlerPlanner::object_slot(u32 object_id) const
+{
+	if (object_id == OBJECT_ID_NONE)
+		return 0xffff;
+	auto I = std::find(m_object_slots.begin(), m_object_slots.end(), object_id);
+	if (I != m_object_slots.end())
+		return u32(I - m_object_slots.begin());
+	R_ASSERT2(m_object_slots.size() < 0xffff, "object handler: too many objects");
+	m_object_slots.push_back(object_id);
+	return u32(m_object_slots.size() - 1);
+}
+
 CObjectHandlerPlanner::_condition_type CObjectHandlerPlanner::uid(const u32 id0, const u32 id1) const
 {
-	VERIFY(!((id0 << 16) & id1));
-	return ((id0 << 16) | id1);
+	const u32 slot = object_slot(id0);
+	VERIFY(!((slot << 16) & id1));
+	return ((slot << 16) | id1);
 }

@@ -289,6 +289,13 @@ enum
 	M_SPAWN_OBJECT_FORCEDWORD = u32(-1)
 };
 
+// The u8 after the spawn header's names (once s_gameid, ignored since): 0 - ID, ID_Parent, ID_Phantom follow as u16
+// (all.spawn, packets of older builds), SPAWN_HEADER_IDS32 - as u32 (CSE_Abstract::Spawn_Write)
+enum
+{
+	SPAWN_HEADER_IDS32 = 1,
+};
+
 enum enum_connection_results
 {
 	ecr_data_verification_failed = 0x00,

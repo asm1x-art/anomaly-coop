@@ -1235,7 +1235,7 @@ void CUIMiniMapWidget::refit_pointers()
 }
 
 // frame local point in, object id of the spot under it out
-u16 CUIMiniMapWidget::spot_at(float x, float y)
+xr_object_id CUIMiniMapWidget::spot_at(float x, float y)
 {
 	Fvector2 map_pos = m_map->GetWndPos();
 	for (auto it = m_pool.begin(); it != m_pool.end(); ++it)
@@ -1248,7 +1248,7 @@ u16 CUIMiniMapWidget::spot_at(float x, float y)
 		if (r.in(x, y))
 			return it->first->ObjectID();
 	}
-	return u16(-1);
+	return OBJECT_ID_NONE;
 }
 
 void CUIMiniMapWidget::set_pointer_scale(float scale)

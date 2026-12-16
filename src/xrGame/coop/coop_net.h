@@ -19,13 +19,13 @@ namespace coop
 		M_ACTOR_STATE = 5, // c->s: stringZ level, vec3 position, float yaw, then SLook (coop_puppet.cpp)
 		M_PEER_STATE = 6,  // s->c: u32 id, stringZ name, then M_ACTOR_STATE payload
 		M_PEER_LEFT = 7,   // s->c: u32 id
-		M_ENTITY_DEATH = 8, // c->s->others: u16 object id, stringZ section, u16 killer id, where the body lies
+		M_ENTITY_DEATH = 8, // c->s->others: u32 object id, stringZ section, u32 killer id, where the body lies
 		                    // (vec3, u16 game vertex, u32 level vertex)
-		M_ID_BLOCK_REQUEST = 9, // c->s: u16 free ids per id block (all blocks, as the client sees them)
+		M_ID_BLOCK_REQUEST = 9, // c->s: u16 block count ([object_ids] limit), u16 free ids per id block (as the client sees them)
 		M_ID_BLOCK_GRANT = 10,  // s->c: u16 block leased to this player, u16(-1) when none are left
 		// relayed to the others with the sender's client id in front (s->c: u32 sender, then the payload)
-		M_ITEM_PARENT = 11,     // c->s: u16 item, stringZ section, u8 place, place data (coop_world.cpp)
-		M_OBJECT_RELEASE = 12,  // c->s: u16 object, stringZ section
+		M_ITEM_PARENT = 11,     // c->s: u32 item, stringZ section, u8 place, place data (coop_world.cpp)
+		M_OBJECT_RELEASE = 12,  // c->s: u32 object, stringZ section
 		M_OBJECT_SPAWN = 13,    // c->s: u16 size, the engine's M_SPAWN packet (CSE_Abstract::Spawn_Write)
 		M_SCRIPT_EVENT = 14,    // c->s: stringZ name, stringZ payload; Lua-level state, see coop.send_event
 		M_ROLES = 15,           // s->c: u32 sim master id, on every join/leave
@@ -102,8 +102,8 @@ namespace coop
 		M_TIME_SET = 63,        // c->s: u8 kind, then 0 (no clock yet): u64 game time, float factor; 1 jump: u32 ms;
 		                        // 2 factor (the sim master's): float
 		// a player's exit save and things going back where they were taken from (coop_save.cpp, coop_world.cpp)
-		M_TAKEN = 64,           // c->s: where our actor took a thing from: u16 thing, stringZ section, u8 0 ground / 1
-		                        // a holder (then u16 holder, stringZ its section), vec3, u16 game vertex, u32 level
+		M_TAKEN = 64,           // c->s: where our actor took a thing from: u32 thing, stringZ section, u8 0 ground / 1
+		                        // a holder (then u32 holder, stringZ its section), vec3, u16 game vertex, u32 level
 		                        // vertex, stringZ level. Going back to a save, the ones since come after its things
 		M_SAVE_CHOICE = 65,     // s->c: as M_SAVES, before M_WORLD_INFO: an exit save and another one to choose from
 		M_EXIT_THINGS_REQUEST = 66, // s->c, the host: u32 save id, stringZ name: the things that player's shadow holds
@@ -121,7 +121,7 @@ namespace coop
 		eGroupStory, // the leader: the group shares its story or stops (coop_story.script)
 	};
 
-	const u16 PROTOCOL_VERSION = 27;
+	const u16 PROTOCOL_VERSION = 28; // 28: 32-bit object ids
 
 	// How a peer's character looks and moves, for its puppet (coop_puppet.cpp)
 	struct SLook

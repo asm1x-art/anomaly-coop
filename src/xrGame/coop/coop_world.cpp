@@ -32,40 +32,40 @@ namespace coop
 	enum EPlace : u8
 	{
 		ePlaceGround,      // vec3 position, u16 game vertex, u32 level vertex
-		ePlaceObject,      // u16 parent id, stringZ parent section
+		ePlaceObject,      // u32 parent id, stringZ parent section
 		ePlaceSenderActor, // the sending player's actor, which is its shadow on the receiving side
 		ePlacePlayer,      // u32 peer id: that player's actor, our own one or the player's shadow (trading)
 	};
 
-	static const u16 NO_ID = u16(-1);
+	static const xr_object_id NO_ID = OBJECT_ID_NONE;
 	static const u32 MAX_SKIP_LOGS = 10; // per reason: background A-Life traffic must not hide player actions
 
 	// Deaths we applied on behalf of another client. Their on_death must not be sent back:
 	// online kills reach on_death later, through GE_DIE, so a plain "applying" flag won't do.
-	static xr_set<u16> g_remote_deaths;
-	static u16 g_dying_remotely = u16(-1);
-	static xr_set<u16> g_remote_vehicles; // their destruction another game sent, being applied here
+	static xr_set<xr_object_id> g_remote_deaths;
+	static xr_object_id g_dying_remotely = OBJECT_ID_NONE;
+	static xr_set<xr_object_id> g_remote_vehicles; // their destruction another game sent, being applied here
 	// bodies of our deaths still falling here: when they lie still, the others put theirs there too
-	static xr_map<u16, u32> g_falling; // id -> Device.dwTimeContinual of the death
+	static xr_map<xr_object_id, u32> g_falling; // id -> Device.dwTimeContinual of the death
 	static const u32 BODY_CHECK_MS = 500;
 	static const u32 BODY_FALL_MIN_MS = 2000;  // the ragdoll is made a frame or two after the death
 	static const u32 BODY_FALL_MAX_MS = 15000; // a body sliding down a slope is told where it is by then
 	// same for online objects we asked to be destroyed
-	static xr_set<u16> g_remote_releases;
+	static xr_set<xr_object_id> g_remote_releases;
 	// and for items we asked to be dropped out of an online holder
-	static xr_set<u16> g_remote_drops;
+	static xr_set<xr_object_id> g_remote_drops;
 	// set while we change A-Life on behalf of another client, so hooks don't echo it back
 	static bool g_applying = false;
 	static xr_map<xr_string, u32> g_skip_logs; // reason -> times logged
 	// Eating or using an item takes it out of the inventory first (reported as dropped) and destroys
 	// it right after, ownerless by then: remember such items to log what really happened.
-	static xr_set<u16> g_left_actor;  // left our actor's inventory
-	static xr_map<u16, u32> g_left_shadow; // item -> peer: left a shadow here
+	static xr_set<xr_object_id> g_left_actor;  // left our actor's inventory
+	static xr_map<xr_object_id, u32> g_left_shadow; // item -> peer: left a shadow here
 
 	// Objects created in this world during the session, which the others don't have. Changes to
 	// them aren't sent; an object becomes shared - sent as a whole - once our actor takes it.
 	// Scripts that run in every world (corpse loot, respawns) can't produce duplicates that way.
-	static xr_set<u16> g_local_objects;
+	static xr_set<xr_object_id> g_local_objects;
 	static const void* g_world = nullptr;
 	// > 0 while Lua runs world logic this client is the authority for: what it spawns is shared at once
 	static u32 g_shared_scope = 0;
@@ -80,7 +80,7 @@ namespace coop
 		}
 	}
 
-	static xr_set<u16>& local_objects()
+	static xr_set<xr_object_id>& local_objects()
 	{
 		check_world();
 		return g_local_objects;
@@ -120,7 +120,7 @@ namespace coop
 		return !g_applying && level_running() && is_connected();
 	}
 
-	static void skip(LPCSTR what, u16 id, LPCSTR reason)
+	static void skip(LPCSTR what, xr_object_id id, LPCSTR reason)
 	{
 		u32& count = g_skip_logs[reason];
 		if (++count <= MAX_SKIP_LOGS)
@@ -150,7 +150,7 @@ namespace coop
 	}
 
 	// the local object that matches a remote one, or null when the worlds differ
-	static CSE_ALifeDynamicObject* local_object(u16 id, const shared_str& section)
+	static CSE_ALifeDynamicObject* local_object(xr_object_id id, const shared_str& section)
 	{
 		CSE_ALifeDynamicObject* object = ai().alife().objects().object(id, true);
 		return object && object->s_name == section ? object : nullptr;
@@ -237,9 +237,9 @@ namespace coop
 		{
 			NET_Packet P;
 			P.w_begin(M_ENTITY_DEATH);
-			P.w_u16(victim->ID);
+			P.w_u32(victim->ID);
 			P.w_stringZ(victim->s_name);
-			P.w_u16(killer ? killer->ID : u16(-1));
+			P.w_u32(killer ? killer->ID : OBJECT_ID_NONE);
 			write_body_place(P, body_place(victim));
 			send(P);
 			if (victim->m_bOnline)
@@ -281,7 +281,7 @@ namespace coop
 			NET_Packet P;
 			P.w_begin(M_ACTOR_ACTION);
 			P.w_u8(eBodyRest);
-			P.w_u16(it->first);
+			P.w_u32(it->first);
 			write_body_place(P, body_place(body));
 			send(P);
 			it = g_falling.erase(it);
@@ -290,7 +290,7 @@ namespace coop
 
 	void apply_body_rest(NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		const SBodyPlace place = read_body_place(P);
 		if (!level_running())
 		{
@@ -307,10 +307,10 @@ namespace coop
 
 	void apply_entity_death(NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
-		P.r_u16(); // killer: not credited locally, rewards stay with whoever made the kill
+		P.r_u32(); // killer: not credited locally, rewards stay with whoever made the kill
 		const bool placed = P.r_elapsed() > 0;
 		const SBodyPlace place = placed ? read_body_place(P) : SBodyPlace{};
 
@@ -358,7 +358,7 @@ namespace coop
 		}
 	}
 
-	bool is_dying_remotely(u16 id)
+	bool is_dying_remotely(xr_object_id id)
 	{
 		return id == g_dying_remotely || g_remote_vehicles.count(id);
 	}
@@ -370,9 +370,9 @@ namespace coop
 			return;
 		NET_Packet P;
 		P.w_begin(M_ENTITY_DEATH);
-		P.w_u16(vehicle->ID());
+		P.w_u32(vehicle->ID());
 		P.w_stringZ(vehicle->cNameSect());
-		P.w_u16(u16(-1));
+		P.w_u32(OBJECT_ID_NONE);
 		send(P);
 		Msg("[coop] destruction of %s (id=%u) sent", vehicle->cName().c_str(), vehicle->ID());
 	}
@@ -417,12 +417,12 @@ namespace coop
 		send_spawn(object);
 	}
 
-	bool is_local_object(u16 id)
+	bool is_local_object(xr_object_id id)
 	{
 		return local_objects().count(id) > 0;
 	}
 
-	bool share_local(u16 id)
+	bool share_local(xr_object_id id)
 	{
 		CSE_ALifeDynamicObject* object = level_running() ? ai().alife().objects().object(id, true) : nullptr;
 		if (!object || !local_objects().count(id) || !is_connected())
@@ -435,14 +435,14 @@ namespace coop
 	// The last holder each thing left (not our actor, not a shadow), to tell the server where our actor took it from
 	struct STakenFrom
 	{
-		u16 holder;
+		xr_object_id holder;
 		shared_str section;
 		Fvector position;
 		u16 game_vertex;
 		u32 level_vertex;
 		u32 time;
 	};
-	static xr_map<u16, STakenFrom> g_taken_from;
+	static xr_map<xr_object_id, STakenFrom> g_taken_from;
 	static const u32 TAKEN_FROM_MS = 2000; // a thing leaving a holder and coming to us this soon after: from it
 
 	// M_TAKEN: going back to a save, a thing taken since goes back there (restore_things)
@@ -452,12 +452,12 @@ namespace coop
 		const bool held = from != g_taken_from.end() && Device.dwTimeGlobal - from->second.time < TAKEN_FROM_MS;
 		NET_Packet P;
 		P.w_begin(M_TAKEN);
-		P.w_u16(thing->ID);
+		P.w_u32(thing->ID);
 		P.w_stringZ(thing->s_name);
 		P.w_u8(held ? 1 : 0);
 		if (held)
 		{
-			P.w_u16(from->second.holder);
+			P.w_u32(from->second.holder);
 			P.w_stringZ(from->second.section);
 			P.w_vec3(from->second.position);
 			P.w_u16(from->second.game_vertex);
@@ -497,7 +497,7 @@ namespace coop
 				// sent without one, it lay on the ground in the other games, another player took it there, and it left
 				// our inventory for theirs (an item gone from under the inventory's Drop button).
 				CSE_ALifeDynamicObject* object = smart_cast<CSE_ALifeDynamicObject*>(item->base());
-				const u16 parent_was = object->ID_Parent;
+				const xr_object_id parent_was = object->ID_Parent;
 				object->ID_Parent = parent.ID;
 				local_objects().erase(object->ID);
 				send_spawn(object);
@@ -508,14 +508,14 @@ namespace coop
 
 		NET_Packet P;
 		P.w_begin(M_ITEM_PARENT);
-		P.w_u16(item->base()->ID);
+		P.w_u32(item->base()->ID);
 		P.w_stringZ(item->base()->s_name);
 		if (smart_cast<CSE_ALifeCreatureActor*>(&parent))
 			P.w_u8(ePlaceSenderActor);
 		else
 		{
 			P.w_u8(ePlaceObject);
-			P.w_u16(parent.ID);
+			P.w_u32(parent.ID);
 			P.w_stringZ(parent.s_name);
 		}
 		send(P);
@@ -592,7 +592,7 @@ namespace coop
 		u32 sent = 0;
 		for (PIItem item : g_actor->inventory().m_all)
 		{
-			const u16 id = item->object().ID();
+			const xr_object_id id = item->object().ID();
 			CSE_ALifeDynamicObject* object = ai().alife().objects().object(id, true);
 			if (!object || local_objects().count(id))
 				continue; // not the others' yet: sent whole when it is
@@ -603,7 +603,7 @@ namespace coop
 			Msg("[coop dbg] the state of our %u thing(s) sent", sent);
 	}
 
-	bool send_object_state(u16 id)
+	bool send_object_state(xr_object_id id)
 	{
 		CSE_ALifeDynamicObject* object = ai().get_alife() ? ai().alife().objects().object(id, true) : nullptr;
 		if (!object || local_objects().count(id) || !should_send())
@@ -620,9 +620,11 @@ namespace coop
 		const float distance = object->m_fDistance;
 		NET_Packet packet;
 		packet.write_start(); // NET_Packet() leaves its size as the stack had it
+		object_id_state::scope_begin(); // the ids' high parts go from the write straight to the read
 		state->STATE_Write(packet);
 		packet.r_pos = 0;
 		object->STATE_Read(packet, u16(packet.B.count));
+		object_id_state::scope_end();
 		packet.write_start();
 		state->UPDATE_Write(packet);
 		packet.r_pos = 0;
@@ -675,7 +677,7 @@ namespace coop
 			    object->ID, se_item ? se_item->m_fCondition : -1.f);
 	}
 
-	bool send_world_item_state(u16 id)
+	bool send_world_item_state(xr_object_id id)
 	{
 		if (!should_send() || local_objects().count(id))
 			return false;
@@ -686,7 +688,7 @@ namespace coop
 		return true;
 	}
 
-	u8 weapon_scope(u16 id, LPCSTR section, u32 count)
+	u8 weapon_scope(xr_object_id id, LPCSTR section, u32 count)
 	{
 		if (count < 2)
 			return 0;
@@ -768,7 +770,7 @@ namespace coop
 		const CSE_ALifeDynamicObject* holder = smart_cast<CSE_ALifeDynamicObject*>(&parent);
 		NET_Packet P;
 		P.w_begin(M_ITEM_PARENT);
-		P.w_u16(item->base()->ID);
+		P.w_u32(item->base()->ID);
 		P.w_stringZ(item->base()->s_name);
 		P.w_u8(ePlaceGround);
 		P.w_vec3(parent.o_Position);
@@ -795,7 +797,7 @@ namespace coop
 
 		NET_Packet P;
 		P.w_begin(M_OBJECT_RELEASE);
-		P.w_u16(object->ID);
+		P.w_u32(object->ID);
 		P.w_stringZ(object->s_name);
 		send(P);
 
@@ -806,11 +808,11 @@ namespace coop
 			Msg("[coop dbg] release of %s (id=%u) sent", object->name_replace(), object->ID);
 	}
 
-	void send_release(u16 id, LPCSTR section)
+	void send_release(xr_object_id id, LPCSTR section)
 	{
 		NET_Packet P;
 		P.w_begin(M_OBJECT_RELEASE);
-		P.w_u16(id);
+		P.w_u32(id);
 		P.w_stringZ(section);
 		send(P);
 	}
@@ -829,7 +831,7 @@ namespace coop
 	static void respawn_into(CSE_ALifeDynamicObject* object, CSE_ALifeDynamicObject* holder)
 	{
 		NET_Packet packet;
-		const u16 parent_was = object->ID_Parent;
+		const xr_object_id parent_was = object->ID_Parent;
 		object->ID_Parent = holder->ID;
 		object->Spawn_Write(packet, FALSE);
 		// Released with its own parent, so that it leaves that holder's children (a player's shadow):
@@ -846,7 +848,7 @@ namespace coop
 	void apply_item_parent(NET_Packet& P)
 	{
 		const u32 sender = P.r_u32();
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
 		const EPlace place = EPlace(P.r_u8());
@@ -873,7 +875,7 @@ namespace coop
 			break;
 		case ePlaceObject:
 		{
-			const u16 parent_id = P.r_u16();
+			const xr_object_id parent_id = P.r_u32();
 			shared_str parent_section;
 			P.r_stringZ(parent_section);
 			target = local_object(parent_id, parent_section);
@@ -935,7 +937,7 @@ namespace coop
 			g_remote_drops.insert(id);
 			NET_Packet E;
 			CGameObject::u_EventGen(E, GE_OWNERSHIP_REJECT, holder->ID);
-			E.w_u16(id);
+			E.w_u32(id);
 			CGameObject::u_EventSend(E);
 			return;
 		}
@@ -978,7 +980,7 @@ namespace coop
 		g_applying = false;
 	}
 
-	bool give_item(u16 id, u32 peer)
+	bool give_item(xr_object_id id, u32 peer)
 	{
 		auto receiver = peers().find(peer);
 		CSE_ALifeDynamicObject* object = level_running() ? ai().alife().objects().object(id, true) : nullptr;
@@ -1008,7 +1010,7 @@ namespace coop
 
 		NET_Packet P;
 		P.w_begin(M_ITEM_PARENT);
-		P.w_u16(id);
+		P.w_u32(id);
 		P.w_stringZ(object->s_name);
 		P.w_u8(ePlacePlayer);
 		P.w_u32(peer);
@@ -1062,7 +1064,7 @@ namespace coop
 		}
 		abstract->Spawn_Read(spawn); // reads from the start again, header included
 
-		const u16 id = object->ID;
+		const xr_object_id id = object->ID;
 		if (!alife_rw().server().is_id_free(id))
 		{
 			F_entity_Destroy(abstract);
@@ -1112,7 +1114,7 @@ namespace coop
 	static void mark_remote_release(const CSE_ALifeDynamicObject* object)
 	{
 		g_remote_releases.insert(object->ID);
-		for (u16 child : object->children)
+		for (xr_object_id child : object->children)
 			if (const CSE_ALifeDynamicObject* c = ai().alife().objects().object(child, true))
 				mark_remote_release(c);
 	}
@@ -1126,14 +1128,14 @@ namespace coop
 		E.w_begin(M_EVENT);
 		E.w_u32(Level().timeServer());
 		E.w_u16(GE_DESTROY);
-		E.w_u16(object->ID);
+		E.w_u32(object->ID);
 		Level().Send(E, net_flags(TRUE, TRUE));
 	}
 
 	// Online here, but not made on our side yet: a spawn and its release came one right after the other (a
 	// player drops a bandage and uses it). Destroyed before it exists, it is made after all and stays, with
 	// no server entity, till the level is destroyed - where the engine stops on it. The release waits.
-	static xr_map<u16, u32> g_unborn_releases; // id -> Device.dwTimeContinual asked
+	static xr_map<xr_object_id, u32> g_unborn_releases; // id -> Device.dwTimeContinual asked
 	static const u32 UNBORN_WAIT_MS = 5000;
 
 	void update_releases()
@@ -1166,7 +1168,7 @@ namespace coop
 	void apply_object_release(NET_Packet& P)
 	{
 		const u32 sender = P.r_u32();
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
 
@@ -1225,7 +1227,7 @@ namespace coop
 		defer_messages(events);
 	}
 	// After a save's things: where we took things from since it (M_TAKEN). The last place of each wins.
-	static void return_taken(IReader& in, CSE_ALifeCreatureActor* actor, const xr_set<u16>& in_save, xr_vector<u16>& returned)
+	static void return_taken(IReader& in, CSE_ALifeCreatureActor* actor, const xr_set<xr_object_id>& in_save, xr_vector<xr_object_id>& returned)
 	{
 		if (in.elapsed() < 2)
 			return;
@@ -1233,13 +1235,13 @@ namespace coop
 		{
 			shared_str section;
 			bool held;
-			u16 holder;
+			xr_object_id holder;
 			shared_str holder_section;
 			Fvector position;
 			u16 game_vertex;
 			u32 level_vertex;
 		};
-		xr_map<u16, SPlace> places;
+		xr_map<xr_object_id, SPlace> places;
 		for (u16 count = in.r_u16(); count && in.elapsed() >= 2; --count)
 		{
 			const u16 size = in.r_u16();
@@ -1250,10 +1252,10 @@ namespace coop
 			P.r_pos = 0;
 			in.advance(size);
 			SPlace place;
-			const u16 id = P.r_u16();
+			const xr_object_id id = P.r_u32();
 			P.r_stringZ(place.section);
 			place.held = P.r_u8() == 1;
-			place.holder = place.held ? P.r_u16() : u16(-1);
+			place.holder = place.held ? P.r_u32() : OBJECT_ID_NONE;
 			if (place.held)
 				P.r_stringZ(place.holder_section);
 			P.r_vec3(place.position);
@@ -1294,7 +1296,7 @@ namespace coop
 			Msg("[coop] taken since that save: %u thing(s) back to where they were, %u onto the ground there", to_holders, to_ground);
 	}
 
-	void send_item_place(u16 id)
+	void send_item_place(xr_object_id id)
 	{
 		CSE_ALifeDynamicObject* object = ai().alife().objects().object(id, true);
 		if (!object || !is_connected())
@@ -1302,12 +1304,12 @@ namespace coop
 		CSE_ALifeDynamicObject* holder = object->ID_Parent != NO_ID ? ai().alife().objects().object(object->ID_Parent, true) : nullptr;
 		NET_Packet P;
 		P.w_begin(M_ITEM_PARENT);
-		P.w_u16(id);
+		P.w_u32(id);
 		P.w_stringZ(object->s_name);
 		if (holder)
 		{
 			P.w_u8(ePlaceObject);
-			P.w_u16(holder->ID);
+			P.w_u32(holder->ID);
 			P.w_stringZ(holder->s_name);
 		}
 		else
@@ -1320,13 +1322,13 @@ namespace coop
 		send(P);
 	}
 
-	void restore_things(IReader& things, xr_vector<u16>& made, xr_vector<u16>& returned)
+	void restore_things(IReader& things, xr_vector<xr_object_id>& made, xr_vector<xr_object_id>& returned)
 	{
 		CSE_ALifeCreatureActor* actor = ai().alife().graph().actor();
 		if (!actor)
 			return;
 		u32 restored = 0, elsewhere = 0;
-		xr_set<u16> in_save;
+		xr_set<xr_object_id> in_save;
 		for (u16 count = things.r_u16(); count; --count)
 		{
 			const u16 size = things.r_u16();

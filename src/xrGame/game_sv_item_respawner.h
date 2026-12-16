@@ -55,7 +55,7 @@ private:
 
 	CSE_Abstract* make_respawn_entity(shared_str const& section_name, u8 addons, u16 count_of_ammo);
 
-	xr_set<u16> level_items_respawn;
+	xr_set<xr_object_id> level_items_respawn;
 	void clear_level_items();
 public:
 	item_respawn_manager();
@@ -67,7 +67,7 @@ public:
 	void clear_respawns();
 	//void check_to_spawn			(CSE_Abstract* item);
 	void respawn_all_items();
-	void check_to_delete(u16 item_id);
+	void check_to_delete(xr_object_id item_id);
 	void update(u32 current_time);
 	void respawn_level_items(); //level_re.spawn
 };

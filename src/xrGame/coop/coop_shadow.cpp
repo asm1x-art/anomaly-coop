@@ -13,9 +13,9 @@
 namespace coop
 {
 	static LPCSTR SHADOW_SECTION = "coop_shadow_box"; // gamedata/configs/mod_system_coop.ltx
-	static const u16 NO_ID = u16(-1);
+	static const xr_object_id NO_ID = OBJECT_ID_NONE;
 
-	static xr_map<xr_string, u16> g_shadows; // peer name -> id, a cache: ids are checked on every use
+	static xr_map<xr_string, xr_object_id> g_shadows; // peer name -> id, a cache: ids are checked on every use
 
 	bool is_shadow(const CSE_Abstract* object)
 	{
@@ -32,7 +32,7 @@ namespace coop
 		return object && object->s_name == SHADOW_SECTION && name == object->name_replace();
 	}
 
-	static u16 find_shadow(const xr_string& name)
+	static xr_object_id find_shadow(const xr_string& name)
 	{
 		for (const auto& [id, object] : ai().alife().objects().objects())
 			if (is_shadow_of(object, name))
@@ -46,7 +46,7 @@ namespace coop
 		return const_cast<CALifeSimulator&>(ai().alife());
 	}
 
-	static u16 create_shadow(const xr_string& name)
+	static xr_object_id create_shadow(const xr_string& name)
 	{
 		// anywhere will do, it never goes online: next to our own actor
 		const CSE_ALifeCreatureActor* actor = ai().alife().graph().actor();
@@ -67,7 +67,7 @@ namespace coop
 		return shadow->ID;
 	}
 
-	u16 shadow_of(const xr_string& peer_name)
+	xr_object_id shadow_of(const xr_string& peer_name)
 	{
 		if (!g_pGameLevel || !ai().get_alife() || !ai().alife().graph().actor())
 			return NO_ID;
@@ -79,7 +79,7 @@ namespace coop
 			return it->second;
 
 		// first use, or another save was loaded since
-		u16 id = find_shadow(name);
+		xr_object_id id = find_shadow(name);
 		if (id == NO_ID)
 		{
 			id = create_shadow(name);
@@ -89,7 +89,7 @@ namespace coop
 		return id;
 	}
 
-	u16 find_shadow_of(const xr_string& peer_name)
+	xr_object_id find_shadow_of(const xr_string& peer_name)
 	{
 		return ai().get_alife() ? find_shadow(shadow_name(peer_name)) : NO_ID;
 	}
@@ -107,7 +107,7 @@ namespace coop
 	{
 		for (const auto& [id, peer] : peers())
 		{
-			const u16 shadow = shadow_of(peer.name);
+			const xr_object_id shadow = shadow_of(peer.name);
 			CSE_ALifeDynamicObject* object = shadow != NO_ID ? ai().alife().objects().object(shadow, true) : nullptr;
 			if (object)
 				Msg("[coop]   shadow of '%s': id=%u, %u items", peer.name.c_str(), shadow, object->children.size());

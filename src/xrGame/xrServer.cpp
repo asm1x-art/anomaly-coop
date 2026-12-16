@@ -63,6 +63,19 @@ xrServer::xrServer() : IPureServer(Device.GetTimerGlobal(), g_dedicated_server)
 	m_server_rules = NULL;
 	m_last_updates_size = 0;
 	m_last_update_time = 0;
+	clear_ids();
+}
+
+// The ids new objects get: system.ltx [object_ids] limit (default 65535, as with 16-bit ids). The engine takes up to
+// OBJECT_ID_CAPACITY; Anomaly's own scripts may still write ids as u16 (packet:w_u16), so the limit is raised only
+// once they are checked.
+void xrServer::clear_ids()
+{
+	m_tID_Generator.reset();
+	u32 limit = 65535;
+	if (pSettings && pSettings->section_exist("object_ids"))
+		limit = READ_IF_EXISTS(pSettings, r_u32, "object_ids", "limit", limit);
+	m_tID_Generator.set_block_limit((_min(limit, OBJECT_ID_CAPACITY) + id_block_size() - 1) / id_block_size());
 }
 
 xrServer::~xrServer()
@@ -89,7 +102,7 @@ xrServer::~xrServer()
 
 //--------------------------------------------------------------------
 
-CSE_Abstract* xrServer::ID_to_entity(u16 ID)
+CSE_Abstract* xrServer::ID_to_entity(xr_object_id ID)
 {
 	// #pragma todo("??? to all : ID_to_entity - must be replaced to 'game->entity_from_eid()'")	
 	if (0xffff == ID) return 0;
@@ -157,7 +170,7 @@ void xrServer::client_Destroy(IClient* C)
 			P.w_begin(M_EVENT);
 			P.w_u32(Level().timeServer()); //Device.TimerAsync());
 			P.w_u16(GE_DESTROY);
-			P.w_u16(pS->ID);
+			P.w_u32(pS->ID);
 			SendBroadcast(C->ID, P, net_flags(TRUE,TRUE));
 		};
 
@@ -310,7 +323,7 @@ void xrServer::MakeUpdatePackets()
 		tmpPacket.B.count = 0;
 		// write specific data
 		{
-			tmpPacket.w_u16(Test.ID);
+			tmpPacket.w_u32(Test.ID);
 			tmpPacket.w_chunk_open8(position);
 			Test.UPDATE_Write(tmpPacket);
 			u32 ObjectSize = u32(tmpPacket.w_tell() - position) - sizeof(u8);
@@ -1014,8 +1027,8 @@ void xrServer::verify_entity				(const CSE_Abstract *entity) const
 		VERIFY3							(std::find((*J).second->children.begin(),(*J).second->children.end(),entity->ID) != (*J).second->children.end(),"SERVER : Parent/Children relationship mismatch - Object has parent, but corresponding parent doesn't have children",(*J).second->name_replace());
 	}
 
-	xr_vector<u16>::const_iterator		I = entity->children.begin();
-	xr_vector<u16>::const_iterator		E = entity->children.end();
+	xr_vector<xr_object_id>::const_iterator		I = entity->children.begin();
+	xr_vector<xr_object_id>::const_iterator		E = entity->children.end();
 	for ( ; I != E; ++I) {
 		VERIFY3							(*I != 0xffff,"SERVER : Invalid entity children id - 0xffff",entity->name_replace());
 		xrS_entities::const_iterator	J = entities.find(*I);
@@ -1310,13 +1323,13 @@ void xrServer::SendPlayersInfo(ClientID const& to_client)
 	SendTo(to_client, tmp_packet, net_flags(TRUE, TRUE));
 }
 
-u16 xrServer::PerformIDgen(u16 ID)
+xr_object_id xrServer::PerformIDgen(xr_object_id ID)
 {
 	// a brand new id: in co-op it must come from a block this client owns
-	if (ID == u16(-1))
+	if (ID == OBJECT_ID_NONE)
 	{
-		u16 coop_id = coop::allocate_id(*this);
-		if (coop_id != u16(-1))
+		xr_object_id coop_id = coop::allocate_id(*this);
+		if (coop_id != OBJECT_ID_NONE)
 			return (coop_id);
 	}
 	return (m_tID_Generator.tfGetID(ID));

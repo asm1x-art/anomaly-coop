@@ -487,8 +487,8 @@ void CShootingObject::FireBullet(const Fvector& pos,
                                  const Fvector& shot_dir,
                                  float fire_disp,
                                  const CCartridge& cartridge,
-                                 u16 parent_id,
-                                 u16 weapon_id,
+                                 xr_object_id parent_id,
+                                 xr_object_id weapon_id,
                                  bool send_hit, int iShotNum)
 {
 	Fvector dir;
@@ -564,7 +564,7 @@ void CShootingObject::FireBullet(const Fvector& pos,
 }
 
 void CShootingObject::coop_blank_bullet(const Fvector& pos, const Fvector& dir, const CCartridge& cartridge,
-                                        u16 parent_id, u16 weapon_id, int shot_num, s32 seed)
+                                        xr_object_id parent_id, xr_object_id weapon_id, int shot_num, s32 seed)
 {
 	m_vCurrentShootDir = dir;
 	m_vCurrentShootPos = pos;

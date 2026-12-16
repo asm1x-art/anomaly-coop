@@ -167,14 +167,14 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 			GEN.w_begin			(M_EVENT);
 			GEN.w_u32			(E->m_dwSpawnTime);//-NET_Latency);
 			GEN.w_u16			(GE_OWNERSHIP_TAKE);
-			GEN.w_u16			(E->ID_Parent);
-			GEN.w_u16			(u16(O->ID()));
+			GEN.w_u32			(E->ID_Parent);
+			GEN.w_u32			(O->ID());
 			game_events->insert	(GEN);
 			/*/
 			NET_Packet GEN;
 			GEN.write_start();
 			GEN.read_start();
-			GEN.w_u16(u16(O->ID()));
+			GEN.w_u32(O->ID());
 			cl_Process_Event(E->ID_Parent, GE_OWNERSHIP_TAKE, GEN);
 			//*/
 		}
@@ -210,7 +210,7 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 #endif // DEBUG_MEMORY_MANAGER
 }
 
-CSE_Abstract* CLevel::spawn_item(LPCSTR section, const Fvector& position, u32 level_vertex_id, u16 parent_id,
+CSE_Abstract* CLevel::spawn_item(LPCSTR section, const Fvector& position, u32 level_vertex_id, xr_object_id parent_id,
                                  bool return_item)
 {
 	CSE_Abstract* abstract = F_entity_Create(section);

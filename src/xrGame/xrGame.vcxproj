@@ -460,6 +460,7 @@
     <ClInclude Include="..\xrServerEntities\xrEProps.h" />
     <ClInclude Include="..\xrServerEntities\xrMessages.h" />
     <ClInclude Include="..\xrServerEntities\xrServer_Objects.h" />
+    <ClInclude Include="..\xrServerEntities\object_id_state.h" />
     <ClInclude Include="..\xrServerEntities\xrServer_Objects_Abstract.h" />
     <ClInclude Include="..\xrServerEntities\xrServer_Objects_ALife.h" />
     <ClInclude Include="..\xrServerEntities\xrServer_Objects_ALife_All.h" />

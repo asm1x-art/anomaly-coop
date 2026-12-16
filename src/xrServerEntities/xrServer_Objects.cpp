@@ -236,7 +236,7 @@ void CSE_PHSkeleton::STATE_Read(NET_Packet& tNetPacket, u16 size)
 	R_ASSERT(visual);
 	tNetPacket.r_stringZ(visual->startup_animation);
 	tNetPacket.r_u8(_flags.flags);
-	tNetPacket.r_u16(source_id);
+	r_state_id(tNetPacket, source_id);
 	if (_flags.test(flSavedData))
 	{
 		data_load(tNetPacket);
@@ -249,7 +249,7 @@ void CSE_PHSkeleton::STATE_Write(NET_Packet& tNetPacket)
 	R_ASSERT(visual);
 	tNetPacket.w_stringZ(visual->startup_animation);
 	tNetPacket.w_u8(_flags.flags);
-	tNetPacket.w_u16(source_id);
+	w_state_id(tNetPacket, source_id);
 	////////////////////////saving///////////////////////////////////////
 	if (_flags.test(flSavedData))
 	{

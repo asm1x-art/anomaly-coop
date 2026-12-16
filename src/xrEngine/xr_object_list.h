@@ -10,7 +10,7 @@ class ENGINE_API CObjectList
 private:
 	// data
 	//. xr_map<u32,CObject*> map_NETID;
-	CObject* map_NETID[0xffff];
+	CObject* map_NETID[OBJECT_ID_CAPACITY];
 
 private:
 	typedef xr_vector<CObject*> Objects;
@@ -67,9 +67,9 @@ public:
 	u32 net_Export(NET_Packet* P, u32 _start, u32 _count); // return next start
 	void net_Import(NET_Packet* P);
 
-	ICF CObject* net_Find(u16 ID) const
+	ICF CObject* net_Find(xr_object_id ID) const
 	{
-		if (ID == u16(-1))
+		if (ID == OBJECT_ID_NONE || ID >= OBJECT_ID_CAPACITY)
 			return (0);
 
 		return (map_NETID[ID]);

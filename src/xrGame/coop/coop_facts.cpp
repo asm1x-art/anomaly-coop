@@ -13,7 +13,7 @@ namespace coop
 {
 	static LPCSTR WORLD_INFOS = "coop_world_infos"; // gamedata/configs/mod_system_coop.ltx
 	static LPCSTR INFO = "info:";
-	static const u16 ACTOR_ID = 0;
+	static const xr_object_id ACTOR_ID = 0;
 
 	static xr_map<xr_string, xr_string> g_facts; // as the server has them, as far as we know
 	static bool g_live = false;     // put on the world after the last load: our changes count from now

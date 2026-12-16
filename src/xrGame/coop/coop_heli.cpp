@@ -54,11 +54,11 @@ namespace coop
 		Fvector2 gun;
 	};
 
-	static xr_map<u16, SHeliState> g_states;   // from the authority of our level, by helicopter id
-	static xr_map<u16, SHeliPuppet> g_puppets;
+	static xr_map<xr_object_id, SHeliState> g_states;   // from the authority of our level, by helicopter id
+	static xr_map<xr_object_id, SHeliPuppet> g_puppets;
 	static u32 g_last_list = 0;                // when the authority's list last came
 	static u32 g_shots = 0, g_rockets = 0;     // shown since the last coop_debug line
-	static u16 g_breaking = u16(-1);           // ours breaking into pieces right now
+	static xr_object_id g_breaking = OBJECT_ID_NONE;           // ours breaking into pieces right now
 
 	// [coop_heli] in mod_system_coop.ltx
 	struct SHeliSettings
@@ -111,7 +111,7 @@ namespace coop
 		static void write(NET_Packet& P, CHelicopter& heli)
 		{
 			const bool dead = heli.state() == CHelicopter::eDead;
-			P.w_u16(heli.ID());
+			P.w_u32(heli.ID());
 			P.w_vec3(heli.XFORM().c);
 			Fvector velocity;
 			if (dead)
@@ -328,7 +328,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eHeliShot);
-		P.w_u16(heli.ID());
+		P.w_u32(heli.ID());
 		P.w_u8(eHeliBullet);
 		P.w_vec3(position);
 		P.w_vec3(direction);
@@ -344,7 +344,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eHeliShot);
-		P.w_u16(heli.ID());
+		P.w_u32(heli.ID());
 		P.w_u8(eHeliRocket);
 		P.w_vec3(position);
 		send(P);
@@ -360,22 +360,22 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eHeliBreak);
-		P.w_u16(heli.ID());
+		P.w_u32(heli.ID());
 		P.w_vec3(heli.Position());
 		send(P);
 	}
 
 	void end_heli_break()
 	{
-		if (g_breaking == u16(-1))
+		if (g_breaking == OBJECT_ID_NONE)
 			return;
-		g_breaking = u16(-1);
+		g_breaking = OBJECT_ID_NONE;
 		end_shared_spawns();
 	}
 
 	bool heli_breaking()
 	{
-		return g_breaking != u16(-1);
+		return g_breaking != OBJECT_ID_NONE;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -386,7 +386,7 @@ namespace coop
 		g_last_list = Device.dwTimeContinual;
 		for (u8 count = P.r_u8(); count; --count)
 		{
-			SHeliState& state = g_states[P.r_u16()];
+			SHeliState& state = g_states[P.r_u32()];
 			P.r_vec3(state.position);
 			P.r_vec3(state.velocity);
 			P.r_vec3(state.hpb);
@@ -442,7 +442,7 @@ namespace coop
 
 	void play_heli_shot(u32 sender, NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		const u8 kind = P.r_u8();
 		Fvector position, direction;
 		P.r_vec3(position);
@@ -477,7 +477,7 @@ namespace coop
 
 	void play_heli_break(u32 sender, NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		Fvector position;
 		P.r_vec3(position);
 		if (!world_ready())

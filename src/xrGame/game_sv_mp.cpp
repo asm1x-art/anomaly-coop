@@ -284,7 +284,7 @@ void game_sv_mp::KillPlayer(ClientID id_who, u16 GameID)
 	// Kill Player on all clients
 	NET_Packet P;
 	u_EventGen(P, GE_DIE, PlayerID);
-	P.w_u16(PlayerID);
+	P.w_u32(PlayerID);
 	P.w_clientID(id_who);
 
 	u_EventSend(P, net_flags(TRUE, TRUE, FALSE, TRUE));
@@ -917,7 +917,7 @@ void game_sv_mp::SpawnWeapon4Actor(u16 actorId, LPCSTR N, u8 Addons, game_Player
 	SpawnAmmoDifference(actorId, ammo_diff);
 };
 
-void game_sv_mp::OnDestroyObject(u16 eid_who)
+void game_sv_mp::OnDestroyObject(xr_object_id eid_who)
 {
 	CORPSE_LIST_it it = std::find(m_CorpseList.begin(), m_CorpseList.end(), eid_who);
 	if (it != m_CorpseList.end())
@@ -1879,7 +1879,7 @@ void game_sv_mp::DestroyGameItem(CSE_Abstract* entity)
 	P.w_begin(M_EVENT);
 	P.w_u32(Device.dwTimeGlobal - 2 * NET_Latency);
 	P.w_u16(GE_DESTROY);
-	P.w_u16(entity->ID);
+	P.w_u32(entity->ID);
 	Level().Send(P, net_flags(TRUE,TRUE));
 	//m_server->Perform_destroy(entity, net_flags(TRUE,TRUE));
 }
@@ -1916,7 +1916,7 @@ void game_sv_mp::RejectGameItem(CSE_Abstract* entity)
 
 	NET_Packet P;
 	u_EventGen(P, GE_OWNERSHIP_REJECT, e_parent->ID);
-	P.w_u16(entity->ID);
+	P.w_u32(entity->ID);
 	Level().Send(P, net_flags(TRUE,TRUE));
 }
 

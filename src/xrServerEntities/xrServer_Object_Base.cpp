@@ -201,14 +201,14 @@ void CSE_Abstract::Spawn_Write(NET_Packet& tNetPacket, BOOL bLocal)
 	tNetPacket.w_begin(M_SPAWN);
 	tNetPacket.w_stringZ(s_name);
 	tNetPacket.w_stringZ(s_name_replace ? s_name_replace : "");
-	tNetPacket.w_u8(0);
+	tNetPacket.w_u8(SPAWN_HEADER_IDS32);
 	tNetPacket.w_u8(s_RP);
 	tNetPacket.w_vec3(o_Position);
 	tNetPacket.w_vec3(o_Angle);
 	tNetPacket.w_u16(RespawnTime);
-	tNetPacket.w_u16(ID);
-	tNetPacket.w_u16(ID_Parent);
-	tNetPacket.w_u16(ID_Phantom);
+	tNetPacket.w_u32(ID);
+	tNetPacket.w_u32(ID_Parent);
+	tNetPacket.w_u32(ID_Phantom);
 
 	s_flags.set(M_SPAWN_VERSION,TRUE);
 	if (bLocal)
@@ -247,7 +247,11 @@ void CSE_Abstract::Spawn_Write(NET_Packet& tNetPacket, BOOL bLocal)
 	// write specific data
 	u32 position = tNetPacket.w_tell();
 	tNetPacket.w_u16(0);
+	object_id_state::scope_begin();
 	STATE_Write(tNetPacket);
+	if (!tNetPacket.inistream)
+		object_id_state::append(tNetPacket); // the ids' high parts (object_id_state.h)
+	object_id_state::scope_end();
 	u16 size = u16(tNetPacket.w_tell() - position);
 	//#ifdef XRSE_FACTORY_EXPORTS
 	R_ASSERT3((m_tClassID == CLSID_SPECTATOR) || (size > sizeof(size)),
@@ -284,14 +288,15 @@ BOOL CSE_Abstract::Spawn_Read(NET_Packet& tNetPacket)
 	tNetPacket.r_stringZ(temp);
 	set_name_replace(temp);
 	u8 temp_gt;
-	tNetPacket.r_u8(temp_gt/*s_gameid*/);
+	tNetPacket.r_u8(temp_gt/*s_gameid, now SPAWN_HEADER_IDS32*/);
 	tNetPacket.r_u8(s_RP);
 	tNetPacket.r_vec3(o_Position);
 	tNetPacket.r_vec3(o_Angle);
 	tNetPacket.r_u16(RespawnTime);
-	tNetPacket.r_u16(ID);
-	tNetPacket.r_u16(ID_Parent);
-	tNetPacket.r_u16(ID_Phantom);
+	const bool ids32 = temp_gt == SPAWN_HEADER_IDS32;
+	r_object_id(tNetPacket, ID, ids32);
+	r_object_id(tNetPacket, ID_Parent, ids32);
+	r_object_id(tNetPacket, ID_Phantom, ids32);
 
 	tNetPacket.r_u16(s_flags.flags);
 
@@ -368,7 +373,25 @@ BOOL CSE_Abstract::Spawn_Read(NET_Packet& tNetPacket)
 	bool b1 = (m_tClassID == CLSID_SPECTATOR);
 	bool b2 = (size > sizeof(size)) || (tNetPacket.inistream != NULL);
 	R_ASSERT3((b1 || b2), "cannot read object, which is not successfully saved :(", name_replace());
-	STATE_Read(tNetPacket, size);
+	if (m_wVersion >= SPAWN_VERSION_IDS32 && !tNetPacket.inistream)
+	{
+		// the ids' high parts after the STATE fields (object_id_state.h): STATE_Read sees the fields only
+		const u32 start = tNetPacket.r_tell() - sizeof(u16);
+		const u32 end = start + size;
+		const u32 fields_end = object_id_state::take(tNetPacket, start, end);
+		const u32 count = tNetPacket.B.count;
+		tNetPacket.B.count = fields_end;
+		STATE_Read(tNetPacket, u16(fields_end - start));
+		tNetPacket.B.count = count;
+		tNetPacket.r_seek(end);
+		object_id_state::scope_end();
+	}
+	else
+	{
+		object_id_state::scope_begin();
+		STATE_Read(tNetPacket, size);
+		object_id_state::scope_end();
+	}
 	return TRUE;
 }
 

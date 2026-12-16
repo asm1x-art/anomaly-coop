@@ -22,7 +22,7 @@ namespace coop
 		eMarkerCount,
 	};
 	static LPCSTR PEER_SPOT_TYPES[eMarkerCount] = {"coop_peer_location", "coop_peer_location_p"};
-	static const u16 NO_OBJECT_ID = u16(-1);
+	static const xr_object_id NO_OBJECT_ID = OBJECT_ID_NONE;
 	static const float REGRAPH_DISTANCE = 10.f;
 
 	u32 peer_color = color_rgba(90, 200, 255, 255);

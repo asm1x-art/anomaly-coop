@@ -30,8 +30,8 @@ struct SRotation;
 namespace coop
 {
 	bool is_proxy(const CObject* object);
-	u32 peer_of_stand_in(u16 object); // 0 for none (peer ids start at 1)
-	u16 stand_in_of(u32 peer);        // the player's stand-in on our level, 0 for none
+	u32 peer_of_stand_in(xr_object_id object); // 0 for none (peer ids start at 1)
+	xr_object_id stand_in_of(u32 peer);        // the player's stand-in on our level, 0 for none
 	// a stand-in is lit as its player is in their game (SLook::luminocity); false: not a stand-in
 	bool stand_in_luminocity(const CObject* object, float& luminocity);
 	// per frame for a stand-in, from drive_npc_puppet: where its player is
@@ -44,8 +44,8 @@ namespace coop
 	// CAI_Stalker::tfGetRelationType: npc's squad holds a grudge against the player other is (our actor
 	// or a stand-in); also coop.grudge(npc id, other id) for Lua
 	bool has_grudge(const CEntityAlive* npc, const CEntityAlive* other);
-	bool has_grudge_id(u16 npc, u16 other);
-	bool set_grudge(u16 key, LPCSTR name, bool on); // coop.set_grudge: as the world's facts have it
+	bool has_grudge_id(xr_object_id npc, xr_object_id other);
+	bool set_grudge(xr_object_id key, LPCSTR name, bool on); // coop.set_grudge: as the world's facts have it
 	// our player fell (coop_death.script: lying wounded, back at the save point): the squads that turned on
 	// them calm down, in every game
 	void on_player_fell();
@@ -63,7 +63,7 @@ namespace coop
 	// the last shot another game's shooter fired here (a player's stand-in, an NPC puppet): its weapon and
 	// cartridge sections and ms since. Its hit comes after its bullets, on the same stream, so Lua damage
 	// mods see what the shot was (grok_bo, armor_inserts): the shooter here holds no such gun or ammo
-	bool last_shot(u16 shooter, shared_str& weapon, shared_str& ammo, u32& age);
+	bool last_shot(xr_object_id shooter, shared_str& weapon, shared_str& ammo, u32& age);
 
 	// CActor::ActorUse: F on a player's stand-in opens the interaction with that player (Lua), never a talk
 	bool use_player(CInventoryOwner* person);

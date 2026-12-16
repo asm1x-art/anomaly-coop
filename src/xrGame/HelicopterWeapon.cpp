@@ -29,12 +29,12 @@ void CHelicopter::OnEvent(NET_Packet& P, u16 type)
 {
 	inherited::OnEvent(P, type);
 	CExplosive::OnEvent(P, type);
-	u16 id;
+	xr_object_id id;
 	switch (type)
 	{
 	case GE_OWNERSHIP_TAKE:
 		{
-			P.r_u16(id);
+			P.r_u32(id);
 			CRocketLauncher::AttachRocket(id, this);
 		}
 		break;
@@ -42,7 +42,7 @@ void CHelicopter::OnEvent(NET_Packet& P, u16 type)
 	case GE_LAUNCH_ROCKET:
 		{
 			bool bLaunch = (type == GE_LAUNCH_ROCKET);
-			P.r_u16(id);
+			P.r_u32(id);
 			CRocketLauncher::DetachRocket(id, bLaunch);
 		}
 		break;
@@ -344,7 +344,7 @@ void CHelicopter::startRocket(u16 idx)
 
 		NET_Packet P;
 		u_EventGen(P, GE_LAUNCH_ROCKET, ID());
-		P.w_u16(u16(getCurrentRocket()->ID()));
+		P.w_u32(getCurrentRocket()->ID());
 		u_EventSend(P);
 
 		dropCurrentRocket();

@@ -30,7 +30,7 @@ struct SHeliEnemy
 {
 	EHeliHuntState type;
 	Fvector destEnemyPos;
-	u16 destEnemyID;
+	xr_object_id destEnemyID;
 	float fire_trail_length_curr;
 	float fire_trail_length_des;
 	bool bUseFireTrail;

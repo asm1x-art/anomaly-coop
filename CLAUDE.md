@@ -6,7 +6,7 @@ Personal notes (project state, decisions, test stands) live in a separate privat
 ## Branches and worktrees
 Each branch is checked out as its own git worktree next to this folder (`xray-monolith-<branch>`; `coop` sits in `xray-monolith`).
 - `main` — upstream `themrdemonized/xray-monolith`, branch `all-in-one-vs2022-wpo`. Never commit here.
-- `coop` — the one main branch, everything that works goes here: engine networking in `src/xrGame/coop/`, Lua sync in `gamedata/scripts/coop_sync.script`, DLTX in `gamedata/configs/mod_system_coop.ltx`, Node server in `coop-server/` (protocol 27), plus all of the merged branches below. Since 2026-11-05 it holds `shelter` (with `raid`), `timesync` (the server's clock), `launcher` (build id in HELLO, `-coop_auto`), `multiplayer` and `render`.
+- `coop` — the one main branch, everything that works goes here: engine networking in `src/xrGame/coop/`, Lua sync in `gamedata/scripts/coop_sync.script`, DLTX in `gamedata/configs/mod_system_coop.ltx`, Node server in `coop-server/` (protocol 28 on engine-ids32: 32-bit object ids), plus all of the merged branches below. Since 2026-11-05 it holds `shelter` (with `raid`), `timesync` (the server's clock), `launcher` (build id in HELLO, `-coop_auto`), `multiplayer` and `render`.
 - `integrate` — where `shelter`, `launcher` and `multiplayer` were brought together before going into `coop` (2026-11-05); merged.
 - `raid` — the Limansk raid: six level copies in one spawn pack (`tools/raid/`), scripted transitions. Merged into `coop` (via `shelter`).
 - `shelter` — the group's own hideout on top of coop and raid: questline, floors and lifts, laptop apps, bar, trade, perimeter, AI vision. Merged into `coop`.
@@ -45,6 +45,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Never call `getFS():file_list_open_ex` on a recursive path (`$game_data$`, `$game_meshes$`, `$game_shaders$`, `$game_textures$`...): it rescans and drops all loose subfolders from the FS. `fs:exist` is safe.
 - An anomaly zone made by `alife_create` alone has no shape and crashes in `CCustomZone::CalcDistanceTo`. Give it a shape via `utils_stpk.get_anom_zone_data` / `set_anom_zone_data` (as `bind_anomaly_field.dyn_anomalies_spawn`), outside `coop.begin_shared`.
 - After a crash Anomaly writes `fatal_ctd_save_N` as the newest save: don't load it, load the last real save.
+- Object ids are `xr_object_id` (u32) since engine-ids32, but "no object" is still 0xffff (`OBJECT_ID_NONE`): never write `ALife::_OBJECT_ID(-1)` or `u32(-1)` for it, never test ids with `< 0xffff`. Ids go over the net as u32; MP-only GAME_EVENT_* packets stay 16-bit.
+- STATE data keeps ids as u16 low words in the old place (scripts like utils_stpk parse STATE by offset); write/read ids there with `w_state_id`/`r_state_id` (object_id_state.h), which append the high words after the STATE fields.
+- `[object_ids] limit` (mod_system_coop.ltx) is the id range new objects get; many scripts loop `for id = 1, 65534`: replace them with `alife():max_id()` before raising it.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -54,6 +57,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Release code requires `_CPPUNWIND` undefined (xrCore.h) but 3rd-party headers use try/throw: projects with ExceptionHandling=false build with `/EHsc /U_CPPUNWIND`.
 - MSVC-only constructs fixed in source: pointer `> 0` compares, temporaries bound to non-const refs, copy-init through two conversions, member specialisations without `template<>`, explicit instantiation of std:: templates inside another namespace, SSE4.2 intrinsics without the target attribute.
 - PCH: a `/Yu` file whose `#include "stdafx.h"` does not reach the creator's header (xrPhysics/tri-colliderknoopc, dcylinder) is built without the PCH plus `/I<creator dir>` (the generator does it); with the PCH clang hangs for minutes.
+- Finding narrowing after a type change: `gen_ninja.py --only-warning implicit-int-conversion`, build before and after, diff the warnings by (file, message, source line); new ones are truncations.
+- New worktrees under /srv/cf need `sudo mkdir <dir> && sudo chown dev <dir> && sudo chattr +F <dir>` first (the volume root isn't writable, +F makes it case-insensitive).
 - clang `-fms-compatibility` still wants `typename` in most dependent declarations (`xr_vector<T>::iterator I = ...`, `X i = ..., e = ...`), `::template` before dependent member templates (`CHelper<T>::template f<...>`, `Foo<_vertex>::template _vertex` as template template argument) and `template<>` before members of specialisations (`class_exporter<Fvector>::script_register`, mixed_delegate macro).
 - Errors clang only demotes by flag: `-Wno-invalid-token-paste` (`a ## [`), `-Wno-address-of-temporary`. Never demote `-Wnon-pod-varargs`: clang then emits a trap; pass `shared_str` to printf-style calls via `.c_str()`.
 - clang 22 rejects out-of-range enum constants in constant expressions even with `-Wno-enum-constexpr-conversion` (tbb `kind_type(bound+1)`): give the enum a fixed underlying type.

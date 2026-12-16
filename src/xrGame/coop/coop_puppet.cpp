@@ -749,7 +749,7 @@ namespace coop
 	{
 		const u8 action = P.r_u8();
 		if (action == eNpcShot)
-			return play_npc_shot(P.r_u16());
+			return play_npc_shot(P.r_u32());
 		if (action == eNpcHit)
 			return play_npc_hit(P);
 		if (action == eNpcSound)

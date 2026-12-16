@@ -391,12 +391,12 @@ bool game_cl_GameState::OnKeyboardRelease(int dik)
 		return false;
 }
 
-void game_cl_GameState::u_EventGen(NET_Packet& P, u16 type, u16 dest)
+void game_cl_GameState::u_EventGen(NET_Packet& P, u16 type, xr_object_id dest)
 {
 	P.w_begin(M_EVENT);
 	P.w_u32(Level().timeServer());
 	P.w_u16(type);
-	P.w_u16(dest);
+	P.w_u32(dest);
 }
 
 void game_cl_GameState::u_EventSend(NET_Packet& P)
@@ -432,14 +432,14 @@ void game_cl_GameState::OnSwitchPhase(u32 old_phase, u32 new_phase)
 	}
 }
 
-void game_cl_GameState::SendPickUpEvent(u16 ID_who, u16 ID_what)
+void game_cl_GameState::SendPickUpEvent(xr_object_id ID_who, xr_object_id ID_what)
 {
 	CObject* O = Level().Objects.net_Find(ID_what);
 	Level().m_feel_deny.feel_touch_deny(O, 1000);
 
 	NET_Packet P;
 	u_EventGen(P, GE_OWNERSHIP_TAKE, ID_who);
-	P.w_u16(ID_what);
+	P.w_u32(ID_what);
 	u_EventSend(P);
 };
 

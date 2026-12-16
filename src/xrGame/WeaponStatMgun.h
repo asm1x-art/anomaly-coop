@@ -383,8 +383,8 @@ public:
 		bool IsMagazine(CObject *O);
 		void CreateMagazine();
 		void LaunchMagazine(CObject *O);
-		void AttachMagazine(u16 id, CGameObject *parent);
-		void DetachMagazine(u16 id);
+		void AttachMagazine(xr_object_id id, CGameObject *parent);
+		void DetachMagazine(xr_object_id id);
 #endif
 	} m_anim_weapon;
 	virtual void OnEvent(NET_Packet &P, u16 type);

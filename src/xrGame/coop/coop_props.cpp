@@ -74,27 +74,27 @@ namespace coop
 			u32 seen = 0;     // the scan that last saw it online
 		};
 
-		xr_map<u16, SProp> g_props;    // things online here
-		xr_set<u16> g_moved;           // their next rest goes, even the first
-		xr_map<u16, SRest> g_pending;  // the world's place of items offline here, for when they come online
-		xr_set<u16> g_theirs;          // releases another game sends
+		xr_map<xr_object_id, SProp> g_props;    // things online here
+		xr_set<xr_object_id> g_moved;           // their next rest goes, even the first
+		xr_map<xr_object_id, SRest> g_pending;  // the world's place of items offline here, for when they come online
+		xr_set<xr_object_id> g_theirs;          // releases another game sends
 		const void* g_level = nullptr;
 		const void* g_world = nullptr;
 	}
 
-	static xr_set<u16> g_by_logic;
-	void set_by_logic(u16 id, bool on)
+	static xr_set<xr_object_id> g_by_logic;
+	void set_by_logic(xr_object_id id, bool on)
 	{
 		if (on)
 			g_by_logic.insert(id);
 		else
 			g_by_logic.erase(id);
 	}
-	static bool is_by_logic(u16 id) { return g_by_logic.count(id) > 0; }
+	static bool is_by_logic(xr_object_id id) { return g_by_logic.count(id) > 0; }
 
-	void release_theirs(u16 id) { g_theirs.insert(id); }
-	bool is_release_theirs(u16 id) { return g_theirs.erase(id) > 0; }
-	void note_moved(u16 id) { g_moved.insert(id); }
+	void release_theirs(xr_object_id id) { g_theirs.insert(id); }
+	bool is_release_theirs(xr_object_id id) { return g_theirs.erase(id) > 0; }
+	void note_moved(xr_object_id id) { g_moved.insert(id); }
 
 	static CALifeSimulator& alife_rw()
 	{
@@ -178,13 +178,13 @@ namespace coop
 		}
 	}
 
-	static void send_rest(u16 id, const shared_str& section, bool word, CPhysicsShellHolder* holder, const Poses& poses)
+	static void send_rest(xr_object_id id, const shared_str& section, bool word, CPhysicsShellHolder* holder, const Poses& poses)
 	{
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(ePropRest);
 		P.w_u8(word ? 1 : 0); // the level's authority's: the world's word
-		P.w_u16(id);
+		P.w_u32(id);
 		P.w_stringZ(section);
 		write_rest(P, holder, poses);
 		send(P);
@@ -265,7 +265,7 @@ namespace coop
 	void apply_prop_rest(u32 sender, NET_Packet& P)
 	{
 		const bool word = P.r_u8() != 0;
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
 		SRest rest;
@@ -310,7 +310,7 @@ namespace coop
 			W.w_begin(M_ACTOR_ACTION);
 			W.w_u8(ePropRest);
 			W.w_u8(1);
-			W.w_u16(id);
+			W.w_u32(id);
 			W.w_stringZ(section);
 			W.w_vec3(rest.position);
 			W.w_vec3(rest.angle);
@@ -394,7 +394,7 @@ namespace coop
 			CPhysicsShellHolder* holder = prop_of(Level().Objects.o_get_by_iterator(i));
 			if (!holder)
 				continue;
-			const u16 id = holder->ID();
+			const xr_object_id id = holder->ID();
 			if (is_local_object(id) || is_by_logic(id) || !holder->getVisible())
 				continue; // a hidden piece waits for the rest of its original's (CPHDestroyable): not lying anywhere yet
 			CSE_ALifeDynamicObject* object = ai().alife().objects().object(id, true);
@@ -449,7 +449,7 @@ namespace coop
 		for (auto it = g_props.begin(); it != g_props.end();)
 			it = it->second.seen != scan ? g_props.erase(it) : std::next(it);
 		// things gone from the world meanwhile (used up, destroyed)
-		for (xr_set<u16>* ids : {&g_moved, &g_theirs})
+		for (xr_set<xr_object_id>* ids : {&g_moved, &g_theirs})
 			for (auto it = ids->begin(); it != ids->end();)
 				it = ai().alife().objects().object(*it, true) ? std::next(it) : ids->erase(it);
 	}
@@ -461,7 +461,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eGlassBreak);
-		P.w_u16(glass.ID());
+		P.w_u32(glass.ID());
 		P.w_stringZ(glass.cNameSect());
 		send(P);
 		if (debug_mode)
@@ -470,7 +470,7 @@ namespace coop
 
 	void apply_glass_break(NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		shared_str section;
 		P.r_stringZ(section);
 		if (!world_ready())

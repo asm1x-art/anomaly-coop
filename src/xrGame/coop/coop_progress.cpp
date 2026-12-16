@@ -20,10 +20,10 @@ namespace coop
 {
 	// the progress file: MAGIC, VERSION, then sections, each u32 size + data (write_section), in this order
 	static const u32 MAGIC = 0x47525043; // "CPRG"
-	static const u16 VERSION = 1;
+	static const u16 VERSION = 2; // 2: 32-bit object ids
 	static const u32 CHUNK = 15000;      // data per M_PROGRESS, fits a NET_Packet with its header
-	static const u16 ACTOR_ID = 0;
-	static const u16 MAP_ID = 1;         // the map manager keeps all its spots under 1 (map_manager.cpp)
+	static const xr_object_id ACTOR_ID = 0;
+	static const xr_object_id MAP_ID = 1;         // the map manager keeps all its spots under 1 (map_manager.cpp)
 	static LPCSTR LUA_OUT = "coop_progress_out.dat"; // in $game_saves$: Lua writes its part there, and reads ours
 	static LPCSTR LUA_IN = "coop_progress_in.dat";
 
@@ -82,7 +82,7 @@ namespace coop
 	}
 
 	template <typename R>
-	static void save_entry(IWriter& out, u16 id)
+	static void save_entry(IWriter& out, xr_object_id id)
 	{
 		typename R::_data* data = registry<R>().object(id, true);
 		typename R::_data empty;
@@ -91,7 +91,7 @@ namespace coop
 
 	// replaces the registry's entry, freeing what the old one held (tasks and map spots are pointers)
 	template <typename R>
-	static void put_entry(u16 id, typename R::_data& data)
+	static void put_entry(xr_object_id id, typename R::_data& data)
 	{
 		if (typename R::_data* old = registry<R>().object(id, true))
 		{
@@ -103,7 +103,7 @@ namespace coop
 	}
 
 	template <typename R>
-	static void load_entry(IReader& in, u16 id)
+	static void load_entry(IReader& in, xr_object_id id)
 	{
 		typename R::_data data;
 		load_data(data, in);
@@ -111,7 +111,7 @@ namespace coop
 	}
 
 	template <typename R>
-	static void clear_entry(u16 id)
+	static void clear_entry(xr_object_id id)
 	{
 		typename R::_data empty;
 		put_entry<R>(id, empty);
@@ -167,7 +167,7 @@ namespace coop
 		write_section(out, [&](IWriter& w) { save_entry<CRelationRegistry>(w, ACTOR_ID); });
 		write_section(out, [&](IWriter& w)
 		{
-			xr_vector<std::pair<u16, CHARACTER_GOODWILL>> toward;
+			xr_vector<std::pair<xr_object_id, CHARACTER_GOODWILL>> toward;
 			for (const auto& [id, data] : registry<CRelationRegistry>().objects())
 			{
 				auto it = data.personal.find(ACTOR_ID);
@@ -177,7 +177,7 @@ namespace coop
 			w.w_u32(u32(toward.size()));
 			for (const auto& [id, goodwill] : toward)
 			{
-				w.w_u16(id);
+				w.w_u32(id);
 				w.w_s32(goodwill);
 			}
 		});
@@ -319,11 +319,11 @@ namespace coop
 
 	static void forget_toward_actor()
 	{
-		xr_vector<u16> ids;
+		xr_vector<xr_object_id> ids;
 		for (const auto& [id, data] : registry<CRelationRegistry>().objects())
 			if (id != ACTOR_ID && data.personal.count(ACTOR_ID))
 				ids.push_back(id);
-		for (u16 id : ids)
+		for (xr_object_id id : ids)
 			registry<CRelationRegistry>().object(id, true)->personal.erase(ACTOR_ID);
 	}
 
@@ -374,7 +374,7 @@ namespace coop
 			forget_toward_actor();
 			for (u32 i = 0, n = s.r_u32(); i < n; ++i)
 			{
-				const u16 id = s.r_u16();
+				const xr_object_id id = s.r_u32();
 				const CHARACTER_GOODWILL goodwill = s.r_s32();
 				RELATION_DATA* data = registry<CRelationRegistry>().object(id, true);
 				if (!data)

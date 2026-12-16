@@ -35,7 +35,7 @@ namespace coop
 	static const u32 MAX_PER_PACKET = 100;
 	static const u32 MAX_PARTS = 4;         // bone partitions streamed (stalkers have legs, torso, head)
 	static const u32 NO_MOTION = u32(-1);
-	static const u16 NO_ITEM = u16(-1);
+	static const xr_object_id NO_ITEM = OBJECT_ID_NONE;
 	static const float SNAP_DISTANCE = 5.f;
 	static const float FOLLOW_RATE = 12.f;
 	static const float PUPPET_CAPSULE_SLACK = 0.01f; // a puppet's capsule is moved when it is this far off, m
@@ -52,7 +52,7 @@ namespace coop
 		Fquaternion aim[3]; // spine, shoulder, head
 		u32 motions[MAX_PARTS]; // MotionID::val of the strongest blend per partition: the same model everywhere
 		float times[MAX_PARTS];  // how far into it, s: a monster plays one motion again and again from its start
-		u16 active_item;
+		xr_object_id active_item;
 		u32 received;      // Device.dwTimeContinual
 	};
 
@@ -66,10 +66,10 @@ namespace coop
 		u32 drives = 0;  // frames it was driven since then
 	};
 
-	static xr_map<u16, SNpcState> g_states;  // from the authority of our level, by NPC id
-	static xr_map<u16, SNpcPuppet> g_puppets;
-	static xr_set<u16> g_hidden;             // ours, not online in the authority's game
-	static xr_map<u16, u32> g_brought;       // id -> when we last moved it to where the authority has it
+	static xr_map<xr_object_id, SNpcState> g_states;  // from the authority of our level, by NPC id
+	static xr_map<xr_object_id, SNpcPuppet> g_puppets;
+	static xr_set<xr_object_id> g_hidden;             // ours, not online in the authority's game
+	static xr_map<xr_object_id, u32> g_brought;       // id -> when we last moved it to where the authority has it
 	static bool g_puppet_level = false;      // puppet_level() as last seen, to notice it end
 	static u32 g_last_send = 0;
 	static bool g_remote_sound = false;      // playing a sound the authority sent
@@ -273,7 +273,7 @@ namespace coop
 					weapon->FireEnd();
 
 			CInventoryItem* active = stalker->inventory().ActiveItem();
-			const u16 active_id = active ? active->object().ID() : NO_ITEM;
+			const xr_object_id active_id = active ? active->object().ID() : NO_ITEM;
 			if (active_id != state.active_item)
 			{
 				CInventoryItem* item = state.active_item != NO_ITEM ?
@@ -341,7 +341,7 @@ namespace coop
 
 	static void write_state(NET_Packet& P, CCustomMonster* npc)
 	{
-		P.w_u16(npc->ID());
+		P.w_u32(npc->ID());
 		P.w_vec3(npc->Position());
 		const Fmatrix& X = npc->XFORM();
 		P.w_float(atan2f(X.k.x, X.k.z));
@@ -382,7 +382,7 @@ namespace coop
 		}
 
 		CInventoryItem* active = stalker ? stalker->inventory().ActiveItem() : nullptr;
-		P.w_u16(active ? active->object().ID() : NO_ITEM);
+		P.w_u32(active ? active->object().ID() : NO_ITEM);
 	}
 
 	static void send_states(u32 interval)
@@ -425,7 +425,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eNpcShot);
-		P.w_u16(stalker->ID());
+		P.w_u32(stalker->ID());
 		send(P);
 	}
 
@@ -461,7 +461,7 @@ namespace coop
 			state.motions[part] = part < parts ? P.r_u32() : NO_MOTION;
 			state.times[part] = part < parts ? P.r_float() : 0.f;
 		}
-		state.active_item = P.r_u16();
+		state.active_item = P.r_u32();
 		state.received = Device.dwTimeContinual;
 	}
 
@@ -475,7 +475,7 @@ namespace coop
 		shared_str level;
 		Fvector position;
 	};
-	static xr_map<u16, SStreamedSquad> g_streamed;
+	static xr_map<xr_object_id, SStreamedSquad> g_streamed;
 	static const u32 STREAM_GONE_MS = 3000;
 
 	// an offline creature's health as another game has it; not a dead one's (deaths come as deaths)
@@ -493,7 +493,7 @@ namespace coop
 		SNpcState state;
 		for (u16 count = P.r_u16(); count; --count)
 		{
-			const u16 id = P.r_u16();
+			const xr_object_id id = P.r_u32();
 			read_state(P, state);
 			CSE_ALifeMonsterAbstract* npc = smart_cast<CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(id, true));
 			if (npc && npc->m_group_id != u16(-1))
@@ -504,14 +504,14 @@ namespace coop
 		}
 	}
 
-	bool set_offline_health(u16 id, float health)
+	bool set_offline_health(xr_object_id id, float health)
 	{
 		if (!ai().get_alife() || is_host())
 			return false;
 		return take_health(smart_cast<CSE_ALifeCreatureAbstract*>(ai().alife().objects().object(id, true)), health);
 	}
 
-	bool squad_online_elsewhere(u16 squad_id)
+	bool squad_online_elsewhere(xr_object_id squad_id)
 	{
 		auto it = g_streamed.find(squad_id);
 		return it != g_streamed.end() && Device.dwTimeContinual - it->second.seen < STREAM_GONE_MS;
@@ -528,7 +528,7 @@ namespace coop
 
 	// gone from the stream (offline in that game now): the host goes on with it from the game vertex of that level
 	// nearest to where it was last seen
-	static void take_on_squad(u16 squad_id, const SStreamedSquad& seen)
+	static void take_on_squad(xr_object_id squad_id, const SStreamedSquad& seen)
 	{
 		CALifeSimulator& alife = const_cast<CALifeSimulator&>(ai().alife());
 		CSE_ALifeOnlineOfflineGroup* squad = smart_cast<CSE_ALifeOnlineOfflineGroup*>(ai().alife().objects().object(squad_id, true));
@@ -609,7 +609,7 @@ namespace coop
 		const u16 count = P.r_u16();
 		for (u16 i = 0; i < count; ++i)
 		{
-			const u16 id = P.r_u16();
+			const xr_object_id id = P.r_u32();
 			read_state(P, g_states[id]);
 		}
 		if (P.r_elapsed() > 0) // the first packet: the helicopters after the NPCs
@@ -630,7 +630,7 @@ namespace coop
 
 	// The authority has it online and we don't: it is somewhere else in our A-Life (squads move apart
 	// offline in each game). Its squad goes where the authority has it; our A-Life brings it online.
-	static void bring_online(u16 id, const SNpcState& state)
+	static void bring_online(xr_object_id id, const SNpcState& state)
 	{
 		u32& last = g_brought[id];
 		if (last && Device.dwTimeContinual - last < BRING_RETRY_MS)
@@ -647,7 +647,7 @@ namespace coop
 			level_vertex = ai().level_graph().vertex(u32(-1), state.position); // off the AI grid: the nearest
 		const GameGraph::_GRAPH_ID game_vertex = ai().cross_table().vertex(level_vertex).game_vertex_id();
 
-		CSE_ALifeOnlineOfflineGroup* squad = monster->m_group_id != ALife::_OBJECT_ID(-1) ?
+		CSE_ALifeOnlineOfflineGroup* squad = monster->m_group_id != OBJECT_ID_NONE ?
 			smart_cast<CSE_ALifeOnlineOfflineGroup*>(ai().alife().objects().object(monster->m_group_id, true)) : nullptr;
 		if (squad)
 		{
@@ -691,7 +691,7 @@ namespace coop
 
 	static void show_all()
 	{
-		for (u16 id : g_hidden)
+		for (xr_object_id id : g_hidden)
 			if (CObject* object = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr)
 			{
 				object->setVisible(TRUE);
@@ -788,7 +788,7 @@ namespace coop
 			send_states(HOST_SEND_INTERVAL_MS);
 	}
 
-	void play_npc_shot(u16 npc_id)
+	void play_npc_shot(xr_object_id npc_id)
 	{
 		CAI_Stalker* stalker = g_pGameLevel ? smart_cast<CAI_Stalker*>(Level().Objects.net_Find(npc_id)) : nullptr;
 		if (!stalker || !is_npc_puppet(stalker))
@@ -804,7 +804,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eNpcHit);
-		P.w_u16(npc.ID());
+		P.w_u32(npc.ID());
 		P.w_vec3(dir);
 		P.w_vec3(bone_position);
 		P.w_u16(bone);
@@ -813,7 +813,7 @@ namespace coop
 
 	void play_npc_hit(NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		Fvector dir, bone_position;
 		P.r_vec3(dir);
 		P.r_vec3(bone_position);
@@ -843,7 +843,7 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eNpcSound);
-		P.w_u16(object->ID());
+		P.w_u32(object->ID());
 		P.w_u32(type);
 		P.w_u16(u16(index));
 		P.w_u32(delay);
@@ -852,7 +852,7 @@ namespace coop
 
 	void play_npc_sound(NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		const u32 type = P.r_u32();
 		const u16 index = P.r_u16();
 		const u32 delay = P.r_u32();
@@ -874,14 +874,14 @@ namespace coop
 		NET_Packet P;
 		P.w_begin(M_ACTOR_ACTION);
 		P.w_u8(eNpcWeaponState);
-		P.w_u16(holder->ID());
+		P.w_u32(holder->ID());
 		P.w_u8(u8(state));
 		send(P);
 	}
 
 	void play_npc_weapon_state(NET_Packet& P)
 	{
-		const u16 id = P.r_u16();
+		const xr_object_id id = P.r_u32();
 		const u8 state = P.r_u8();
 		CAI_Stalker* stalker = g_pGameLevel ? smart_cast<CAI_Stalker*>(Level().Objects.net_Find(id)) : nullptr;
 		if (!stalker || !is_npc_puppet(stalker))
@@ -901,12 +901,12 @@ namespace coop
 		Fvector at;         // where it is shown
 		bool placed = false;
 	};
-	static xr_map<u16, SCrowTarget> g_crows;
+	static xr_map<xr_object_id, SCrowTarget> g_crows;
 	static const u32 CROW_STALE_MS = 1500;   // no news for so long: it flies on by itself
 	static const float CROW_SNAP_DISTANCE = 20.f;
 	static const float CROW_AHEAD_S = 0.5f;  // a position is carried on by its speed at most so long
 
-	void follow_crow(u16 id, const Fvector& position, const Fvector& direction)
+	void follow_crow(xr_object_id id, const Fvector& position, const Fvector& direction)
 	{
 		SCrowTarget& c = g_crows[id];
 		const u32 now = Device.dwTimeContinual;
@@ -919,7 +919,7 @@ namespace coop
 		c.received = now;
 	}
 
-	bool drive_crow(u16 id, float dt, Fvector& position, Fvector& hpb)
+	bool drive_crow(xr_object_id id, float dt, Fvector& position, Fvector& hpb)
 	{
 		if (!is_connected() || !g_pGameLevel || is_authority(Level().name()))
 			return false;

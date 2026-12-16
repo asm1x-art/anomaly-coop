@@ -115,9 +115,9 @@ public:
 
 	void OnArtefactOnBase(ClientID id_who);
 
-	virtual BOOL OnTouch(u16 eid_who, u16 eid_what, BOOL bForced = FALSE);
-	virtual void OnDetach(u16 eid_who, u16 eid_what);
-	virtual void OnCreate(u16 id_who);
+	virtual BOOL OnTouch(xr_object_id eid_who, xr_object_id eid_what, BOOL bForced = FALSE);
+	virtual void OnDetach(xr_object_id eid_who, xr_object_id eid_what);
+	virtual void OnCreate(xr_object_id id_who);
 
 
 	virtual void Update();

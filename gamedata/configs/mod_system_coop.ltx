@@ -466,8 +466,14 @@ news_ms         = 4000  ; how long the news line shows (real ms)
 [coop_ids]
 low_reserve        = 128 ; free ids in our blocks below which the next block is asked for
 new_character_ids  = 768 ; a new character's first entry asks for blocks until it holds this many free ids
-usage_log_s        = 300 ; real s: how often "ids: N of 65535 taken in the world" goes to the log (and once on coming in)
+usage_log_s        = 300 ; real s: how often "ids: N of <limit> taken in the world" goes to the log (and once on coming in)
 usage_warn_percent = 90  ; from this share of ids taken that line is a warning ("! [coop] ids: ...")
+
+; Object ids are 32-bit in the engine (up to 1048576), 65535 is "no object". New objects get ids below this limit
+; (rounded up to 256-id blocks). Kept at 65535, as with 16-bit ids, until Anomaly's own scripts are checked for ids
+; written as u16 (packet:w_u16); every game of a world must use the same value
+[object_ids]
+limit = 65535
 
 ; Co-op: a group member's tasks come to the others as "Помочь с: ..." (coop_help.script)
 [coop_help]

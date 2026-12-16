@@ -188,7 +188,7 @@ void game_PlayerState::SetGameID(u16 NewID)
 	GameID = NewID;
 }
 
-bool game_PlayerState::HasOldID(u16 ID)
+bool game_PlayerState::HasOldID(xr_object_id ID)
 {
 	OLD_GAME_ID_it ID_i = std::find(mOldIDs.begin(), mOldIDs.end(), ID);
 	if (ID_i != mOldIDs.end() && *(ID_i) == ID)

@@ -41,14 +41,46 @@ import { normalizeSettings } from './settings.js';
 //                            (news.js), for the launchers; gone with the world
 //   clients.json            { id: name }: every client id given out, so ids go on growing across runs (the journal's
 //                            changes are by id)
+//   format.json             { format }: DATA_FORMAT of the world kept here; a world of an older format is moved
+//                            aside on start (old-worlds/<format>-<time>/) and the server starts with none
+//   old-worlds/             worlds moved aside that way, as they were (nothing reads them)
 export const WORLD_FILES = ['world.scop', 'world.scoc'];
 export const MAX_LOGS = 50; // per player
 export const MAX_CRASHES = 30; // crash reports per player
 export const MAX_TAKEN = 2000; // where a character took its things from, per character
 
-export function openStorage(dir) {
+// 2: 32-bit object ids (protocol 28): saves, the journal, things and leases of format 1 (16-bit ids) don't fit
+export const DATA_FORMAT = 2;
+// the world and everything that only makes sense with it (resetWorld drops the same)
+const WORLD_DATA = ['saves', 'leases.json', 'characters.json', 'groups.json', 'facts.json', 'clock.json', 'journal.jsonl',
+  'progress', 'personal', 'personal_next.json'];
+
+// A world of an older data format can't be loaded by the games of this one: move it aside, never delete it
+function moveOldWorld(dir, log) {
+  const marker = path.join(dir, 'format.json');
+  let format = 1; // no marker: from before format.json
+  try {
+    format = JSON.parse(fs.readFileSync(marker, 'utf8')).format;
+  } catch {
+    // none or unreadable
+  }
+  if (format === DATA_FORMAT) return null;
+  const present = WORLD_DATA.filter((f) => fs.existsSync(path.join(dir, f)));
+  let to = null;
+  if (present.length) {
+    to = path.join('old-worlds', `format${format}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+    fs.mkdirSync(path.join(dir, to), { recursive: true });
+    for (const f of present) fs.renameSync(path.join(dir, f), path.join(dir, to, f));
+    log(`world data of format ${format} moved to ${to}: games of data format ${DATA_FORMAT} can't load it, the server starts with no world`);
+  }
+  fs.writeFileSync(marker, JSON.stringify({ format: DATA_FORMAT }));
+  return to;
+}
+
+export function openStorage(dir, log = console.log) {
   fs.mkdirSync(dir, { recursive: true });
   const file = (name) => path.join(dir, name);
+  const movedOldWorld = moveOldWorld(dir, log);
 
   const readJson = (name, fallback) => {
     try {
@@ -100,6 +132,7 @@ export function openStorage(dir) {
     .sort((a, b) => a.revision - b.revision) : [];
 
   return {
+    movedOldWorld: () => movedOldWorld, // where an older format's world went on this start (null: nowhere)
     loadLeases() {
       return new Map(Object.entries(readJson('leases.json', {})).map(([block, name]) => [Number(block), name]));
     },
@@ -232,7 +265,7 @@ export function openStorage(dir) {
     resetWorld() {
       fs.rmSync(file('saves'), { recursive: true, force: true });
       for (const f of ['leases.json', 'characters.json', 'groups.json', 'facts.json', 'clock.json', 'journal.jsonl'])
-        fs.rmSync(file(f), { force: true });
+        fs.rmSync(file(f), { force: true }); // WORLD_DATA, the folders below
       facts = {};
       fs.rmSync(file('progress'), { recursive: true, force: true });
       fs.rmSync(file('personal'), { recursive: true, force: true }); // the characters' saves are of this world

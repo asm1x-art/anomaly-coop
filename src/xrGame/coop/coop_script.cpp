@@ -123,17 +123,17 @@ namespace coop
 		return result;
 	}
 
-	static u32 script_stand_in_peer(u16 object) { return peer_of_stand_in(object); }
+	static u32 script_stand_in_peer(xr_object_id object) { return peer_of_stand_in(object); }
 
 	// coop.heli_puppet(id): that helicopter is another game's to fly, here it only shows it (coop_heli.h)
-	static bool script_heli_puppet(u16 id)
+	static bool script_heli_puppet(xr_object_id id)
 	{
 		return g_pGameLevel && is_heli_puppet(smart_cast<CHelicopter*>(Level().Objects.net_Find(id)));
 	}
 
 	// coop.last_shot(id) -> { weapon, ammo, age = ms } of the last shot that shooter (a stand-in, an NPC puppet) fired
 	// here from another game, nil for none
-	static ::luabind::object script_last_shot(u16 shooter)
+	static ::luabind::object script_last_shot(xr_object_id shooter)
 	{
 		shared_str weapon, ammo;
 		u32 age;
