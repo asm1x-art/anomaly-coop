@@ -150,7 +150,15 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - ltx values lose their spaces (`step = console, save x` reads "savex"): a bot's console step takes the command and its argument as two values (`console, save, x`).
 - Save size and time: `tools/saves/bench.sh` (offline, the stand's game, scenario coop_bot_savebench), `tools/saves/scop.py` shows a save's parts and how many are new against another save.
 - Tests on the PC never move the system cursor or send global input (the player may be using the PC); test windows go to the 2nd monitor with `SetWindowPos(..., SWP_ASYNCWINDOWPOS)` and an explicit size.
-- Before adding game instances on the PC check the commit limit: a client takes ~10 GB of private memory.
+- Before adding game instances on the PC check the commit limit: a visible client with `texture_lod 0` takes ~9 GB private; `texture_lod 2` + `snd_cache_size 8` ~6.5 GB, then 2 clients + 2 bots fit on the PC.
+- No `g_god` console command in this build.
+- The world goes up to the server periodically only from a host (`[host] autosave_minutes`); without a host only on exit or a level change.
+- coop-server takes its config path as the first argument (`node index.js <cfg>`); with `[host] game_dir` set it starts the host itself.
+- Save files put into savedgames while the game runs are not seen ("Cannot find saved game", `valid_saved_game` false): make damaged copies before the launch.
+- `ui_load_dialog.UILoadDialog()` made from Lua opens with an empty list: call `list_box:RemoveAll()` and `FillList()`.
+- PC tests without the mouse: the load error window is read via EnumChildWindows (`#32770` -> `Static`), OK via PostMessage `BM_CLICK`.
+- A cursor/focus logger must re-read VirtualScreen every round: monitors can change.
+- The load window without a GPU: a `-null_render` game still makes Lua UI windows; a script makes `UILoadDialog`, picks an item (`list_box:SetSelectedIndex`) and calls `OnButton_load_clicked` (stand `/srv/cf/anomaly-test-live/loaddlg`, `run.sh`).
 - Anomaly's Lua `printf` doesn't do `%.1f` (or 64-bit `%d`): build the text with `string.format` first.
 - `modxml_*` `on_xml_read` runs before the main menu exists; `on_game_start` only with a game loaded. `-nosplashwindow` skips the splash.
 - coop-server `max_players` lives in `data/settings.json` `rules.max_players`; a pre-made settings.json must list the factions.
