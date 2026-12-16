@@ -133,6 +133,7 @@ namespace coop
 	// An id whose object the client hasn't destroyed yet (a bolt of an NPC gone offline this frame): a new object
 	// with it fails to spawn ("Object with ID already exists"), and a stand-in failing so corrupted the heap. Such
 	// ids go back to the end of the block's line.
+	static u32 g_held_by_level = 0; // ids of the last failed take that an object on the level still had
 	static xr_object_id take_from_block(xrServer& server, u16 block)
 	{
 		for (u32 tries = server.free_ids_in_block(block); tries; --tries)
@@ -140,6 +141,7 @@ namespace coop
 			const xr_object_id id = server.PerformIDgenFromBlock(block);
 			if (id == NO_ID || !g_pGameLevel || !Level().Objects.net_Find(id))
 				return id;
+			++g_held_by_level;
 			server.FreeID(id, Device.TimerAsync());
 		}
 		return NO_ID;
@@ -183,6 +185,7 @@ namespace coop
 		if (g_blocks.empty() && !g_gave_up_waiting && !g_server_exhausted)
 			acquire_first_block(server);
 
+		g_held_by_level = 0;
 		xr_object_id id = take_from_blocks(server);
 		if (id == NO_ID && !g_blocks.empty() && !g_gave_up_waiting && !g_server_exhausted && is_connected())
 		{
@@ -206,7 +209,22 @@ namespace coop
 
 		// the object still gets created, but another client may reuse this id for something else
 		if (++g_fallbacks <= 10)
-			Msg("! [coop] no free ids in leased blocks, new id #%u comes from the local generator", g_fallbacks);
+		{
+			// why (PC check 2026-12-16: right after a block came with 256 free): the blocks as this server sees
+			// them, ids an object on the level still had, whether it is the level's server, the state
+			string512 blocks = "";
+			for (u16 block : g_blocks)
+			{
+				string32 one;
+				xr_sprintf(one, " %u:%u", block, server.free_ids_in_block(block));
+				xr_strcat(blocks, one);
+			}
+			Msg("! [coop] no free ids in leased blocks, new id #%u comes from the local generator (blocks:%s; held by "
+			    "level objects %u; level's server %s; pending %d, gave up %d, exhausted %d, connected %d)", g_fallbacks,
+			    g_blocks.empty() ? " none" : blocks, g_held_by_level, &server == local_server() ? "yes" : "NO",
+			    g_request_pending, g_gave_up_waiting, g_server_exhausted, is_connected());
+		}
+		g_held_by_level = 0;
 		return NO_ID;
 	}
 
