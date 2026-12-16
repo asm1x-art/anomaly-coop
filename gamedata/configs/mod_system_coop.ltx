@@ -443,6 +443,9 @@ settle_s    = 3    ; real s: back at the save point on the same level, all this 
 check_ms = 1000          ; real ms: its health, hunger, radiation, bleeding, psi health and stamina put back this often
 saves    = coop_autosave ; the only saves it makes, comma-separated: the world's (coop_sync.script AUTOSAVE); any other
                          ; save would go up as the world, so it is dropped
+; only a player at the screen needs these: their listeners of off_callbacks are taken off on the host (empty: none)
+off_scripts   = demonized_ledge_grabbing, actor_effects, liz_inertia_expanded, ui_pda_radio_tab
+off_callbacks = actor_on_update
 
 ; Co-op: a player's own autosave «авто» (coop_autosave.script): one per character, each new one in the old one's
 ; place, never touching manual saves or the exit save; in a group too it is the player's own. A lone death goes back

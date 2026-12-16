@@ -21,6 +21,8 @@
 --              autosave of the options, the tempsave after a Lua error, a new game's) would go up as the world
 --              (coop_save.cpp on_game_saved)
 --   levels     no level change: the ghost stays on fake_start
+--   lighter    what only serves a player at the screen (parkour, the HUD's effects and inertia, the PDA radio:
+--              off_scripts) has its off_callbacks listeners taken off: ~0.5 ms a frame on the host (lua_prof)
 
 local S = "coop_host_guard"
 local check_ms = 1000
@@ -95,7 +97,56 @@ local function keep_stats()
 	end
 end
 
+local function names_of(key, default)
+	local list = {}
+	for _, name in ipairs(str_explode(ini_sys:r_string_ex(S, key) or default, ",")) do
+		name = string.match(name, "^%s*(.-)%s*$")
+		if name ~= "" then
+			list[#list + 1] = name
+		end
+	end
+	return list
+end
+
+-- the script a listener comes from, if it is one of names ("x.script" in its source, not "ax.script")
+local function script_of(f, names)
+	local info = debug.getinfo(f, "S")
+	local src = info and info.source or ""
+	for _, name in ipairs(names) do
+		local at = string.find(src, name .. ".script", 1, true)
+		if at and (at == 1 or not string.find(string.sub(src, at - 1, at - 1), "[%w_]")) then
+			return name
+		end
+	end
+end
+
+local function lighten()
+	local names = names_of("off_scripts", "")
+	if #names == 0 or not axr_main.callback_listeners then
+		return
+	end
+	for _, cb in ipairs(names_of("off_callbacks", "actor_on_update")) do
+		local off = {}
+		for f in pairs(axr_main.callback_listeners(cb) or {}) do
+			local name = type(f) == "function" and script_of(f, names)
+			if name then
+				off[#off + 1] = { f, name }
+			end
+		end
+		for _, o in ipairs(off) do
+			UnregisterScriptCallback(cb, o[1])
+			printf("[coop] the host: %s off (%s)", o[2], cb)
+		end
+	end
+end
+
 local function first_update()
+	lighten()
+	-- what registers itself a little later
+	CreateTimeEvent("coop_host_guard", "lighten", 10, function()
+		lighten()
+		return true
+	end)
 	save_var(db.actor, "surge_immuned", nil) -- saves of the builds that set it
 	get_console():execute("g_god on") -- does nothing without -dbg
 	-- after game_difficulties' on_game_load, which turns them on as the difficulty has them
