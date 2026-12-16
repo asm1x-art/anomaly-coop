@@ -204,8 +204,12 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 
 	if (graph().actor()->m_holderID != 0xffff)
 	{
-		holder = objects().object(graph().actor()->m_holderID);
+		// a holder id without an object (vehicle released while the actor was in it): release builds got null here
+		holder = objects().object(graph().actor()->m_holderID, true);
+	}
 
+	if (holder)
+	{
 		holder_safe_graph_vertex_id = holder->m_tGraphID;
 		holder_safe_level_vertex_id = holder->m_tNodeID;
 		holder_safe_position = holder->o_Position;
@@ -232,9 +236,8 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	graph().actor()->o_Angle = safe_angles;
 	graph().actor()->o_torso = safe_torso;
 
-	if (graph().actor()->m_holderID != 0xffff)
+	if (holder)
 	{
-		VERIFY(holder);
 		holder->m_tGraphID = holder_safe_graph_vertex_id;
 		holder->m_tNodeID = holder_safe_level_vertex_id;
 		holder->o_Position = holder_safe_position;
