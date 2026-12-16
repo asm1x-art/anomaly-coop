@@ -126,20 +126,33 @@ IC void* xr_realloc(void* P, size_t size) { return Memory.mem_realloc(P, size); 
 
 XRCORE_API char* xr_strdup(const char* string);
 
+// Global new/delete override. clang (unlike MSVC) emits no out-of-line copy of these inline replacements and calls
+// the C++14 sized delete: every delete it does not inline, and all new/delete of code that does not include this
+// header (OpenAL, NVTT...), would bind to the CRT's new/delete (HeapAlloc/HeapFree) and mix them with xr memory.
+// So under clang every TU keeps a copy (the linker then takes ours over the CRT's) and the sized forms are replaced
+// too. MSVC compiles exactly what it did before.
+#ifdef __clang__
+# define XR_NEW_IC IC __attribute__((used))
+#else
+# define XR_NEW_IC IC
+#endif
+#if defined(__clang__) && !(defined(__BORLANDC__) || defined(NO_XRNEW))
+XR_NEW_IC void operator delete(void* p, size_t) { xr_free(p); }
+XR_NEW_IC void operator delete[](void* p, size_t) { xr_free(p); }
+#endif
 #ifdef DEBUG_MEMORY_NAME
-// Global new/delete override
 # if !(defined(__BORLANDC__) || defined(NO_XRNEW))
-IC void* operator new (size_t size) {return Memory.mem_alloc(size ? size : 1, "C++ NEW");}
-IC void operator delete (void* p) { xr_free(p); }
-IC void* operator new[](size_t size) { return Memory.mem_alloc(size ? size : 1, "C++ NEW"); }
-IC void operator delete[](void* p) { xr_free(p); }
+XR_NEW_IC void* operator new (size_t size) {return Memory.mem_alloc(size ? size : 1, "C++ NEW");}
+XR_NEW_IC void operator delete (void* p) { xr_free(p); }
+XR_NEW_IC void* operator new[](size_t size) { return Memory.mem_alloc(size ? size : 1, "C++ NEW"); }
+XR_NEW_IC void operator delete[](void* p) { xr_free(p); }
 # endif
 #else // DEBUG_MEMORY_NAME
 # if !(defined(__BORLANDC__) || defined(NO_XRNEW))
-IC void* operator new(size_t size) { return Memory.mem_alloc(size ? size : 1); }
-IC void operator delete(void* p) { xr_free(p); }
-IC void* operator new[](size_t size) { return Memory.mem_alloc(size ? size : 1); }
-IC void operator delete[](void* p) { xr_free(p); }
+XR_NEW_IC void* operator new(size_t size) { return Memory.mem_alloc(size ? size : 1); }
+XR_NEW_IC void operator delete(void* p) { xr_free(p); }
+XR_NEW_IC void* operator new[](size_t size) { return Memory.mem_alloc(size ? size : 1); }
+XR_NEW_IC void operator delete[](void* p) { xr_free(p); }
 # endif
 #endif // DEBUG_MEMORY_MANAGER
 
