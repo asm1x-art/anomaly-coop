@@ -18,14 +18,15 @@ end
 
 -- coop_debug 1: what the meet makes of the players, in the log
 local said = {} -- [what] = time_global() it was last said, so each says once in 2 s
+-- would debug(what, ...) print now? (to skip building its text when not)
+local function debug_due(what)
+	return get_console():get_integer("coop_debug") == 1 and not (said[what] and time_global() - said[what] < 2000)
+end
 local function debug(what, fmt, ...)
-	if get_console():get_integer("coop_debug") ~= 1 then
+	if not debug_due(what) then
 		return
 	end
 	local now = time_global()
-	if said[what] and now - said[what] < 2000 then
-		return
-	end
 	said[what] = now
 	printf("%s", "[coop meet] " .. string.format(fmt, ...)) -- printf itself knows %s alone
 end
@@ -201,7 +202,7 @@ function on_game_start()
 		end
 	end)
 	RegisterScriptCallback("actor_on_update", function()
-		if coop_on() and coop.is_authority(level.name()) then
+		if coop_on() and coop.is_authority(level.name()) and debug_due("players") then
 			local list = {}
 			for _, p in ipairs(players_here()) do
 				list[#list + 1] = string.format("%s (stand-in %s%s)", p.name, p.obj:id(), p.weapon and ", gun out" or "")
