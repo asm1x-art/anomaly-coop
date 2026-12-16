@@ -49,6 +49,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
 - The repo and the xwin SDK must sit on a case-insensitive file system (ext4 casefold volume /srv/cf): sources include `PSAPI.h`, `StdAfx.h` etc.; xwin case symlinks collide on casefold, so splat with `--disable-symlinks --copy`.
+- New worktrees on /srv/cf: the volume root is root-owned, so `sudo mkdir` + `sudo chown dev:dev`, then `chattr +F` on the still empty dir, then `git worktree add`.
+- Static analysis (`tools/static-analysis/run.sh`, findings-*.md): use a `--no-pch` compile DB (`gen_ninja.py --no-pch --out _build/sa`, `ninja -t compdb`); failed R_ASSERT/FATAL are `analyzer_noreturn` only under `__clang_analyzer__` (xrDebug.h), otherwise many reports are paths after a failed assert.
 - clang typo correction turns MSVC-style dependent-base types (`const_reference` in xr_vector) into `std::is_reference`: build with `/clang:-fno-spell-checking`.
 - `or`/`and` used as method names (_flags): needs `/permissive` (no C++ operator names) for projects without ConformanceMode.
 - Release code requires `_CPPUNWIND` undefined (xrCore.h) but 3rd-party headers use try/throw: projects with ExceptionHandling=false build with `/EHsc /U_CPPUNWIND`.
