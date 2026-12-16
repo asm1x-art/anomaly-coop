@@ -40,6 +40,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 ## Engine and script gotchas
 - Frames (seqFrame) don't run while a level loads: per-frame networking is dead then; use `coop::wait_for_messages`.
 - During level teardown the actor's whole inventory is detached: guard on `g_pGameLevel->bReady`.
+- A load on the level that runs (`M_LOAD_GAME` -> `Game:QuickLoad`: a co-op world going back to a save, a death back to our own save) removes the level's objects with `bReady` still true: the actor's whole inventory is detached and Lua gets `actor_on_item_drop` for each. Co-op skips it via `coop::set_removing_objects` (engine) and `coop.level_running()` (Lua); before that every lone death sent the actor's things to the server as dropped on the ground, and the next death found them "elsewhere".
+- Focus and cursor: never call `ClipCursor`, `SetForegroundWindow` or `SetActiveWindow` directly, use `xr_clip_cursor`, `xr_set_foreground`, `xr_set_active_window` (device.h): headless games never take the focus, a visible one clips only while it is in front. The render's `updateWindowProps` (HW.cpp, dx10HW.cpp, also under `-null_render`) used to call them directly.
 - `Actor()` goes through `Level().game`, which is null while loading: use `g_actor`.
 - Anomaly writes `.scoc` after the engine save hook.
 - The `.scoc` is closed before the `.scop` (stand: .scoc 02.905, .scop 03.016): with whole-second mtimes it can be a second older; `try_pending_upload` allows that second, else about one autosave in ten was not uploaded.
@@ -149,6 +151,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - coop-server tests with made-up dates must fix every file time they depend on (`fs.utimesSync`): a file left at "now" sorted differently once the clock passed the made-up dates (crashes.test.js "crashes grouped").
 - ltx values lose their spaces (`step = console, save x` reads "savex"): a bot's console step takes the command and its argument as two values (`console, save, x`).
 - Save size and time: `tools/saves/bench.sh` (offline, the stand's game, scenario coop_bot_savebench), `tools/saves/scop.py` shows a save's parts and how many are new against another save.
+- Test clients open directly on the 2nd monitor with `vid_monitor <name>` in their user.ltx (`Auto` picks the monitor under the cursor).
 - Tests on the PC never move the system cursor or send global input (the player may be using the PC); test windows go to the 2nd monitor with `SetWindowPos(..., SWP_ASYNCWINDOWPOS)` and an explicit size.
 - Before adding game instances on the PC check the commit limit: a visible client with `texture_lod 0` takes ~9 GB private; `texture_lod 2` + `snd_cache_size 8` ~6.5 GB, then 2 clients + 2 bots fit on the PC.
 - No `g_god` console command in this build.
