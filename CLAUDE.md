@@ -89,6 +89,10 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - The clang exe runs under Wine 9 (Ubuntu apt) with `-null_render`: Xvfb display, `ALSOFT_DRIVERS=null`, prefix `~/.wine-bots`; Wine's builtin msvcp140/d3dx/d3dcompiler are enough, only `sdk/binaries/*.dll` go next to it.
 - On Linux coop-server starts the host through `wine` (`host.js`): run the server with DISPLAY (Xvfb) and WINEPREFIX set, `[host] args = -null_render`.
 - ModDB (downloads of the base game) answers 403 with a Cloudflare challenge to the dev VPS: base game files have to come from the PC (rsync), not from ModDB.
+- Base game files come from the PC: `tools/server-upload/upload-to-dev.ps1` (PC) then `finish-on-server.sh` (server). Windows' OpenSSH 8.1 scp uses the legacy protocol (remote paths go through the shell) and sftp `put` globs local names (`[` in pack names): files go by scp into a plain folder `.upload/in/` and the server-side `upload_helper.py` moves them into place after a sha256 check.
+- An unreadable db archive (e.g. a truncated upload) ends the game under Wine before it writes any log (exit 1, no xray log): check db/ first (`finish-on-server.sh` checks sha256).
+- PowerShell 5.1 reads a .ps1 without BOM in the ANSI code page: scripts with Russian text are saved as UTF-8 with BOM. In PS, `"$name:"` is a scope-qualified variable (parse error): write `"${name}:"`; `@($i + 1, $x)` is `$i + (1, $x)`.
+- `comm` after `LC_ALL=C sort` needs `LC_ALL=C` itself, else "not in sorted order" and wrong results.
 
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).

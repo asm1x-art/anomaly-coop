@@ -72,7 +72,7 @@ admins =               # id пользователей Telegram через за�
 
 ### Хост (движок с флагом `-coop_host`)
 Устройство — как в бывшем `host.md` (теперь в Notion, «Документация проекта»), «Режим `-coop_host`»:
-- окно скрыто, кадры не рисуются, фиксированный тик, звук выключен;
+- окно скрыто, кадры не рисуются, фиксированный тик; звук идёт в нулевое устройство OpenAL: сервер запускает хост без `-nosound` и с `ALSOFT_DRIVERS=null` (с `-nosound` очередь событий времени скриптов встаёт через ~10 с после загрузки), в `user.ltx` хоста громкость 0 (`snd_volume_eff 0`, `snd_volume_music 0`) и `snd_cache_size 8`;
 - «призрак» стоит на `fake_start`: невидимый, неуязвимый, без потребностей.
 
 Роль хоста:
@@ -86,7 +86,14 @@ admins =               # id пользователей Telegram через за�
 ### Null-рендер и боты (ветка `engine-null-render`, 2026-12-15)
 - `-null_render` — игра без видеокарты: подменное устройство D3D11/DXGI (`src/Layers/xrRenderDX10/NullD3D`, заготовки интерфейсов генерирует `tools/null_render/gen_null_d3d11.py` из заголовков SDK). Модели, скелеты, уровни грузятся как обычно; от текстуры читается только заголовок DDS; шейдеры не компилируются. Ключ включает безголовый режим хоста (окно скрыто, кадры не рисуются, тик 33 мс), но не роль хоста: её даёт только `-coop_host`. Без ключа ничего не меняется.
 - `-coop_bot <сценарий>` (`coop_bot.script`): в мире игра проигрывает `mod_system_coop.ltx [coop_bot_<сценарий>]` — `wait`, `walk`, `spawn`, `pickup`, `save`, `travel`, `quit`; каждый шаг — строка в `appdata/coop_bot_status.txt`. Бот без персонажа создаёт его сам (фракция и старт по умолчанию).
-- На Linux-сервере: `tools/null_render/run_bots.sh <папка игры> <сервер:порт> [N] [сценарий] [минут]` — боты под Wine, у каждого своя папка exe и appdata, общий Xvfb (DirectInput без окна не создаётся), звук в нулевое устройство OpenAL (`ALSOFT_DRIVERS=null`), `snd_cache_size 8`.
+- На Linux-сервере: `tools/null_render/run_bots.sh <папка игры> <сервер:порт> [N] [сценарий] [минут]` — боты под Wine, у каждого своя папка exe и appdata, общий Xvfb (DirectInput без окна не создаётся), звук в нулевое устройство OpenAL (`ALSOFT_DRIVERS=null`), громкость 0, `snd_cache_size 8`; без `-nosound`.
+
+### Файлы игры на сервере (`tools/server-upload/`, 2026-12-16)
+- Базовую игру с ModDB сервер разработки скачать не может (403), поэтому файлы идут с ПК. На ПК (PowerShell 5.1, только встроенный OpenSSH, игра закрыта, вход на сервер по ключу):
+  `scp -r stalker-dev-claude:/srv/cf/xray-monolith-engine-rework/tools/server-upload $env:TEMP\` и
+  `powershell -ExecutionPolicy Bypass -File $env:TEMP\server-upload\upload-to-dev.ps1 -GameDir X:\Anomaly -Server stalker-dev-claude`.
+  Уходят `db\` целиком (с `db\mods`), `fsgame.ltx` и всё из `gamedata\`, чего нет в репозитории (`repo_gamedata.txt` = `git -c core.quotepath=off ls-files gamedata`), в `gamedata-pc/`. Повторный запуск отправляет только недостающее: сервер (`upload_helper.py`) сверяет размер и sha256; файл приходит в `.upload/in/` и встаёт на место только после проверки.
+- На сервере: `tools/server-upload/finish-on-server.sh` — проверка по `manifest.sha256`, лишние файлы (паки, удалённые на ПК) в `.upload/removed-<дата>/`, `gamedata` = `gamedata-pc` + `gamedata` репозитория поверх (жёсткие ссылки, без учёта регистра), `fsgame.ltx` с ПК, `user.ltx` хоста (громкость 0), затем Xvfb, сервер с хостом под Wine (`/srv/cf/anomaly-test/server_host.cfg`, префикс `~/.wine-host`) и 2 бота. Логи — `/srv/cf/anomaly-test/run-<дата>/`; `--dry-run`, `--no-start`, `--stop`.
 
 ### Сбор вылетов (ветка `engine-crash-reports`, 2026-12-16)
 - Движок пишет мини-дамп при любом фатальном: исключение и R_ASSERT/FATAL (у них код `0xE0000F01` и контекст места ошибки), один за запуск, в папку логов: `AnomalyDX11_<время>.mdmp`. Внутри только стеки (MiniDumpNormal + FilterMemory/ScanMemory), пути модулей без папок пользователя, в имени файла нет имени пользователя Windows. Комментарий в дампе: `build=` (`-coop_build`), `time=` (местное, как в именах логов), `reason=` (текст ошибки). Под Wine дампа нет (там MiniDumpWriteDump виснет).
@@ -162,7 +169,7 @@ admins =               # id пользователей Telegram через за�
 - Окно сохранений в игре (пауза → Сохранить / Загрузить): список, тексты, кнопки; в группе — что у не-лидера сохранение и загрузка недоступны.
 - Вход друга по сети при работающем хосте: у тебя ничего не замирает, он входит со своим персонажем.
 - Telegram-бот с настоящим токеном: `/status`, `/settings`, `/save`, `/restart_host`, уведомления о входе и выходе.
-- Сервер на Linux (`anomaly-server`) без хоста. Хост под Wine: на Linux сервер запускает exe хоста через `wine` (DISPLAY и WINEPREFIX — из окружения сервера, нужен Xvfb; в `[host] args` — `-null_render`). Запуск проверен 2026-12-16 только до чтения `system.ltx` (без файлов игры); мир с хостом под Wine ещё не грузили.
+- Сервер на Linux (`anomaly-server`) без хоста. Хост под Wine: на Linux сервер запускает exe хоста через `wine` (DISPLAY и WINEPREFIX — из окружения сервера, нужен Xvfb; в `[host] args` — `-null_render`; звук — `ALSOFT_DRIVERS=null`, его ставит сам сервер). Файлы игры с ПК и запуск всего стенда: `tools/server-upload/` (см. «Файлы игры на сервере» ниже). Запуск проверен 2026-12-16 только до чтения `system.ltx` (без файлов игры); мир с хостом под Wine ещё не грузили.
 
 ## Протокол (версия 30, `coop-server/src/protocol.js`, `src/xrGame/coop/coop_net.h`)
 Версия 29 — репликация NPC сервером (ветка `engine-replication`, `coop-server/src/replication.js`): хозяин локации шлёт `NPC_STATES` снимками (`u16` номер снимка, `u8` часть, `u8` частей, на каждого NPC `u32` id, `u16` размер и его блок; вертолёты — блоком с id `0xffffffff`), сервер их не пересылает, а хранит и шлёт каждой игре `NPC_REPL` (68): ближних к её игроку — каждый снимок, дальних — реже (`[net]` в server.cfg), блок целиком, только изменившиеся 4-байтные слова, «то же» или «пропал». `PEER_STATE` игрокам других уровней — раз в секунду; на забитом канале игра получает только последние состояния: игра каждые 100 мс шлёт `ACK` (69, `u32` байт сообщений сервера, которые она обработала), и пока в пути больше `inflight_kb`, сервер держит состояния (события идут как шли). В блоке NPC поворот модели и кватернионы прицеливания — 16-битные. Мир на сервере сохраняется (формат данных тот же, 2).
@@ -207,7 +214,7 @@ admins =               # id пользователей Telegram через за�
 
 ## Как запустить (локально или на сервере с Windows)
 1. Сервер: `node tools/server/build.mjs` → `_build/server/anomaly-server.exe` (или `anomaly-server` для Linux). Положить в отдельную папку, рядом `server.cfg` (пример пишется сам при первом запуске; подробности — `tools/server/README.md`).
-2. Игра для хоста — та же сборка, что у игроков (exe этой ветки, gamedata, db-архивы), но своя папка с exe и своя appdata: одна копия игры на папку exe. Например, рядом с `bin` папка `bin_host` (exe и dll из `bin`) и `fsgame_host.ltx` — копия `fsgame.ltx`, где `$app_data_root$` указывает на `appdata_host\`. В `appdata_host\user.ltx` — `g_god on`: призрак неуязвим.
+2. Игра для хоста — та же сборка, что у игроков (exe этой ветки, gamedata, db-архивы), но своя папка с exe и своя appdata: одна копия игры на папку exe. Например, рядом с `bin` папка `bin_host` (exe и dll из `bin`) и `fsgame_host.ltx` — копия `fsgame.ltx`, где `$app_data_root$` указывает на `appdata_host\`. В `appdata_host\user.ltx` — `g_god on`: призрак неуязвим; там же `snd_volume_eff 0`, `snd_volume_music 0`, `snd_cache_size 8` (звук у хоста работает, но в нулевое устройство: ключ `-nosound` нельзя).
 3. В `server.cfg`, секция `[host]`: `game_dir` — папка игры, `exe = bin_host\AnomalyDX11.exe`, `args = -fsltx ..\fsgame_host.ltx`.
 4. Запустить сервер. Он поднимет хост сам и перезапустит его, если тот упадёт. Мир создаёт первый игрок, как раньше (новая игра при подключении к пустому серверу); дальше мир держит хост.
 5. Игроки подключаются, как раньше, через экран профилей: адрес сервера и порт из `[server] port`.
