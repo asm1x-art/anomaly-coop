@@ -60,11 +60,18 @@ void CALifeObjectRegistry::save(IWriter& memory_stream, CSE_ALifeDynamicObject* 
 
 void CALifeObjectRegistry::save(IWriter& memory_stream)
 {
+	save(memory_stream, nullptr);
+}
+
+void CALifeObjectRegistry::save(IWriter& memory_stream, xr_vector<save_file::cut>* cuts)
+{
 	Msg("* Saving objects...");
 	memory_stream.open_chunk(OBJECT_CHUNK_DATA);
 
 	u32 position = memory_stream.tell();
 	memory_stream.w_u32(u32(-1));
+	if (cuts) // the chunk's size and the count change with any object: in a part of their own
+		cuts->push_back({memory_stream.tell(), 0, true});
 
 	u32 object_count = 0;
 	OBJECT_REGISTRY::iterator I = m_objects.begin();
@@ -81,6 +88,8 @@ void CALifeObjectRegistry::save(IWriter& memory_stream)
 			continue;
 
 		save(memory_stream, (*I).second, object_count);
+		if (cuts)
+			cuts->push_back({memory_stream.tell(), u32((*I).second->ID), false});
 	}
 
 	u32 last_position = memory_stream.tell();

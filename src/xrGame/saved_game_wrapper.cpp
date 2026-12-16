@@ -16,6 +16,7 @@
 #include "alife_simulator_header.h"
 #include "alife_simulator.h"
 #include "alife_spawn_registry.h"
+#include "save_file.h"
 
 extern LPCSTR alife_section;
 
@@ -33,18 +34,11 @@ bool CSavedGameWrapper::saved_game_exist(LPCSTR saved_game_name)
 	return (!!FS.exist(saved_game_full_name(saved_game_name, file_name)));
 }
 
+// the layout and versions only (cheap, for save lists); a save of a newer ALIFE_VERSION is not valid either (it was:
+// only older ones were refused). The parts' checksums and the data are checked when it is loaded (save_file::read).
 bool CSavedGameWrapper::valid_saved_game(IReader& stream)
 {
-	if (stream.length() < 8)
-		return (false);
-
-	if (stream.r_u32() != u32(-1))
-		return (false);
-
-	if (stream.r_u32() < ALIFE_VERSION)
-		return (false);
-
-	return (true);
+	return save_file::check_header(stream) == save_file::ok;
 }
 
 bool CSavedGameWrapper::valid_saved_game(LPCSTR saved_game_name)
@@ -57,6 +51,24 @@ bool CSavedGameWrapper::valid_saved_game(LPCSTR saved_game_name)
 	bool result = valid_saved_game(*stream);
 	FS.r_close(stream);
 	return (result);
+}
+
+bool CSavedGameWrapper::readable_saved_game(LPCSTR saved_game_name, string256& why)
+{
+	string_path file_name;
+	IReader* stream = FS.exist(saved_game_full_name(saved_game_name, file_name)) ? FS.r_open(file_name) : nullptr;
+	if (!stream)
+	{
+		xr_strcpy(why, "no such file");
+		return false;
+	}
+	void* data = nullptr;
+	u32 size = 0, version = 0;
+	const save_file::result r = save_file::read(*stream, data, size, &version);
+	FS.r_close(stream);
+	xr_free(data);
+	save_file::describe(r, version, why);
+	return r == save_file::ok;
 }
 
 static bool spawn_guid_matches(IReader& spawn, const xrGUID& guid)
@@ -96,7 +108,9 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 	R_ASSERT3(FS.exist(file_name), "There is no saved game ", file_name);
 
 	IReader* stream = FS.r_open(file_name);
-	if (!valid_saved_game(*stream))
+	void* source_data = nullptr;
+	u32 source_count = 0;
+	if (save_file::read(*stream, source_data, source_count) != save_file::ok)
 	{
 		FS.r_close(stream);
 		CALifeTimeManager time_manager(alife_section);
@@ -106,10 +120,6 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 		m_level_name = "";
 		return;
 	}
-
-	u32 source_count = stream->r_u32();
-	void* source_data = xr_malloc(source_count);
-	rtc_decompress(source_data, source_count, stream->pointer(), stream->length() - 3 * sizeof(u32));
 	FS.r_close(stream);
 
 	IReader reader(source_data, source_count);

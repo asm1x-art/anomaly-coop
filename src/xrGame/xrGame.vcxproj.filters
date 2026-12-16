@@ -3321,6 +3321,9 @@
     <ClInclude Include="alife_storage_manager.h">
       <Filter>AI\ALife\update_manager\storage_manager</Filter>
     </ClInclude>
+    <ClInclude Include="save_file.h">
+      <Filter>AI\ALife\update_manager\storage_manager</Filter>
+    </ClInclude>
     <ClInclude Include="alife_storage_manager_inline.h">
       <Filter>AI\ALife\update_manager\storage_manager</Filter>
     </ClInclude>
@@ -7848,6 +7851,9 @@
       <Filter>AI\ALife\update_manager</Filter>
     </ClCompile>
     <ClCompile Include="alife_storage_manager.cpp">
+      <Filter>AI\ALife\update_manager\storage_manager</Filter>
+    </ClCompile>
+    <ClCompile Include="save_file.cpp">
       <Filter>AI\ALife\update_manager\storage_manager</Filter>
     </ClCompile>
     <ClCompile Include="alife_surge_manager.cpp">

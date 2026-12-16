@@ -60,6 +60,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Render pool (TBB) tasks may only read shared state: `::Random` is one unsynchronised generator (HOM's re-test delay uses a per-thread one inside `CHOM::worker_scope`), `CalculateBones` and particle visuals stay on the main thread. Split coarsely (subtrees, chunks of hundreds): upstream dropped per-particle `parallel_for` for its overhead. Rules: comment above `CRender::mt_cull`.
 - The server's journal is trimmed by byte marks: a world upload ends with u32 handled + u32 sent (`coop::save_marks`, this connection's message bytes two frames before the save), and the server drops exactly the changes up to them. Older games fall back to `journalOverlapMs` (60 s), which replays changes the save already has: each logs "remote death/release/move ... no such ..." on the next join (145 after an exit save).
 - "Unconventional M_SPAWN received" right after leaving co-op is harmless: objects made in `coop::on_leaving_level` reach the client after `CLevel::net_Stop` set `bReady = false`, and go with the level.
+- xrCore `crc32()` is not portable: SSE4.2 CRC32C where the CPU has it, a table CRC otherwise; never store it in files or send it. Saves use `save_file::crc32_ieee` (the same as zlib and coop-server `save_parts.js`).
+- `rtc_decompress` is unchecked `lzo1x_decompress`: a damaged save crashed the game. Saves are read through `save_file::read` (`lzo1x_decompress_safe`, sizes and CRCs checked) and refused with a reason, never a crash.
+- Saves in parts (`XRS2`, `save_file.h`, `[save_format]` in mod_system_coop.ltx) need protocol 31: older builds can't load them; `parts = false` writes the old one-piece layout. Old one-piece saves have no checksum: damage there shows only if the LZO data breaks.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -118,6 +121,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - On the dev server `grep` is ugrep with `--ignore-files`: big test files show as "binary file matches" or nothing; use `command grep -a`.
 - Server tests (`node --test`): destroy client sockets in `finally`, or a failed assert leaves one open and the run hangs instead of failing.
 - coop-server tests with made-up dates must fix every file time they depend on (`fs.utimesSync`): a file left at "now" sorted differently once the clock passed the made-up dates (crashes.test.js "crashes grouped").
+- ltx values lose their spaces (`step = console, save x` reads "savex"): a bot's console step takes the command and its argument as two values (`console, save, x`).
+- Save size and time: `tools/saves/bench.sh` (offline, the stand's game, scenario coop_bot_savebench), `tools/saves/scop.py` shows a save's parts and how many are new against another save.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.
