@@ -47,7 +47,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - After a crash Anomaly writes `fatal_ctd_save_N` as the newest save: don't load it, load the last real save.
 - Object ids are `xr_object_id` (u32) since engine-ids32, but "no object" is still 0xffff (`OBJECT_ID_NONE`): never write `ALife::_OBJECT_ID(-1)` or `u32(-1)` for it, never test ids with `< 0xffff`. Ids go over the net as u32; MP-only GAME_EVENT_* packets stay 16-bit.
 - STATE data keeps ids as u16 low words in the old place (scripts like utils_stpk parse STATE by offset); write/read ids there with `w_state_id`/`r_state_id` (object_id_state.h), which append the high words after the STATE fields.
-- `[object_ids] limit` (mod_system_coop.ltx) is the id range new objects get; many scripts loop `for id = 1, 65534`: replace them with `alife():max_id()` before raising it.
+- `[object_ids] limit` (mod_system_coop.ltx) is the id range new objects get. Never loop `for id = 1, 65534` over objects: walk `alife():object_ids(false, false)` (ascending ids, no actor, all of them; engine-lua-to-cpp converted the repo's sweeps except coop_sync `world_set_up`). Luabind ignores C++ default arguments: pass both bools.
 - axr_main `intercepts` is mirrored by the engine (`xr_callbacks`, task 7): any new code that adds/removes listeners or changes their priority must call `native.changed(name)` (new callbacks: `native.bind`), or the native dispatcher keeps the old list.
 - `CBulletManager::UpdateWorkload` runs in the second frame thread (`Device.seqParallel`, mtBullets) and calls the Lua bullet callbacks from there when they have listeners (upstream): don't add Lua state access in it; ask `script_callbacks_native::unused()` (an atomic counter).
 
