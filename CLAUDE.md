@@ -190,6 +190,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Loading times (task 12): `tools/loading/bench.sh <tag> <exe> [cold] [args]` loads the Cordon save `bench_esc` offline under Wine with `-null_render` and plays `[coop_bot_loadbench]` (Cordon -> Garbage -> Cordon); `report.py` splits the log by stage. Null render has no texture/shader/GPU work: that part is measured on the PC only. Run-to-run spread ~0.5 s.
 - `log_timestamps 1` applies only once user.ltx is read: earlier start lines have no time; time them with `LOAD_TIMER`.
 - perf under Wine: the exe has no symbols for perf, use the lld `.map` (`tools/loading/perf_stages.py`). `perf record -k realtime` fails with tracepoints ("wrong clockid"): use `-k monotonic`. A root perf.data needs `sudo perf script -f`. Stop perf by its pid: `pkill -f "perf record ..."` matches its own sudo/shell and breaks the run.
+- A Windows foreground lock can keep a visible test client launched from a background process from taking the focus at all: «no focus grab» in such a run is not proof of the guard; the guard itself is read from device.h (xr_set_foreground / xr_set_active_window / xr_clip_cursor).
+- On the dev server a game without `-null_render` dies at start in CHW::CreateDevice (`QueryInterface(&swapchain3)`): Wine's own wined3d has no IDXGISwapChain3 and there is no DXVK there; render-mode runs (a host with a render device) are measured on the PC or the live host.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.
