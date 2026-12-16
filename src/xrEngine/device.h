@@ -526,6 +526,13 @@ extern ENGINE_API bool g_coop_headless;
 // -null_render: no video card needed (a fake D3D11 device, Layers/xrRenderDX10/NullD3D); textures and shaders are
 // not loaded. Implies g_coop_headless (hidden window, nothing drawn, fixed tick) but not the host role
 extern ENGINE_API bool g_null_render;
+// A headless game's hidden window must not take the cursor or the focus: a host or bot on the player's PC trapped the
+// player's cursor in its hidden 640x480 window
+inline void xr_clip_cursor(const RECT* rect)
+{
+	if (!g_coop_headless)
+		ClipCursor(rect);
+}
 
 typedef fastdelegate::FastDelegate0<bool> LOADING_EVENT;
 extern ENGINE_API xr_list<LOADING_EVENT> g_loading_events;
