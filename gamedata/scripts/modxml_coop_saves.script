@@ -9,7 +9,30 @@ end
 
 local menu = nil -- the main menu, the window's owner
 
+-- The «Load» window asked only valid_saved_game (the file's first bytes), so a damaged save got the "are you
+-- sure" box and the refusal went to the console alone. Now the whole file is checked when Load is pressed and the
+-- reason shows in the window (saved_game_problem: the engine's check, the reason in the player's language).
+local function check_on_load()
+	if not saved_game_problem then
+		return -- an engine without the check
+	end
+	local load_clicked = ui_load_dialog.UILoadDialog.OnButton_load_clicked
+	ui_load_dialog.UILoadDialog.OnButton_load_clicked = function(self, ...)
+		local item = self.list_box:GetSize() > 0 and self.list_box:GetSelectedItem()
+		local why = item and saved_game_problem(item.fn:GetText()) or ""
+		if why == "" then
+			return load_clicked(self, ...)
+		end
+		printf("[load dialog] cannot load %s: %s", item.fn:GetText(), why)
+		self.msgbox_id = 0
+		self.message_box:InitMessageBox("message_box_invalid_saved_game")
+		self.message_box:SetText(strformat(game.translate_string("st_save_cannot_load"), item.fn:GetText()) .. "\\n" .. why)
+		self.message_box:ShowDialog(true)
+	end
+end
+
 function on_xml_read()
+	check_on_load()
 	if not coop then
 		return -- not the co-op engine
 	end

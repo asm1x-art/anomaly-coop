@@ -17,6 +17,7 @@
 #include "alife_simulator.h"
 #include "alife_spawn_registry.h"
 #include "save_file.h"
+#include "string_table.h"
 
 extern LPCSTR alife_section;
 
@@ -53,22 +54,63 @@ bool CSavedGameWrapper::valid_saved_game(LPCSTR saved_game_name)
 	return (result);
 }
 
-bool CSavedGameWrapper::readable_saved_game(LPCSTR saved_game_name, string256& why)
+// all of the file; false when there is no such file
+static bool read_saved_game(LPCSTR saved_game_name, save_file::result& r, u32& version)
 {
 	string_path file_name;
-	IReader* stream = FS.exist(saved_game_full_name(saved_game_name, file_name)) ? FS.r_open(file_name) : nullptr;
+	IReader* stream = FS.exist(CSavedGameWrapper::saved_game_full_name(saved_game_name, file_name))
+		                  ? FS.r_open(file_name)
+		                  : nullptr;
 	if (!stream)
+		return false;
+	void* data = nullptr;
+	u32 size = 0;
+	r = save_file::read(*stream, data, size, &version);
+	FS.r_close(stream);
+	xr_free(data);
+	return true;
+}
+
+bool CSavedGameWrapper::readable_saved_game(LPCSTR saved_game_name, string256& why)
+{
+	save_file::result r = save_file::not_a_save;
+	u32 version = 0;
+	if (!read_saved_game(saved_game_name, r, version))
 	{
 		xr_strcpy(why, "no such file");
 		return false;
 	}
-	void* data = nullptr;
-	u32 size = 0, version = 0;
-	const save_file::result r = save_file::read(*stream, data, size, &version);
-	FS.r_close(stream);
-	xr_free(data);
 	save_file::describe(r, version, why);
 	return r == save_file::ok;
+}
+
+LPCSTR CSavedGameWrapper::saved_game_problem(LPCSTR saved_game_name)
+{
+	static string512 text;
+	save_file::result r = save_file::not_a_save;
+	u32 version = 0;
+	string256 why;
+	if (!read_saved_game(saved_game_name, r, version))
+	{
+		Msg("! Cannot find saved game %s", saved_game_name);
+		xr_strcpy(text, *CStringTable().translate("st_save_not_found"));
+		return text;
+	}
+	if (r == save_file::ok)
+		return "";
+	Msg("! Cannot load saved game %s: %s", saved_game_name, save_file::describe(r, version, why));
+	switch (r)
+	{
+	case save_file::not_a_save: xr_strcpy(text, *CStringTable().translate("st_save_not_a_save")); break;
+	case save_file::old_version:
+		xr_sprintf(text, *CStringTable().translate("st_save_old_version"), version, ALIFE_VERSION);
+		break;
+	case save_file::new_version:
+		xr_sprintf(text, *CStringTable().translate("st_save_new_version"), version, ALIFE_VERSION);
+		break;
+	default: xr_strcpy(text, *CStringTable().translate("st_save_damaged")); break;
+	}
+	return text;
 }
 
 static bool spawn_guid_matches(IReader& spawn, const xrGUID& guid)

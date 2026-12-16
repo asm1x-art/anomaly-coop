@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- the load window: why a saved game cannot be loaded (saved_game_problem, modxml_coop_saves.script) -->
+<string_table>
+	<string id="ui_st_invalid_saved_game">
+		<text>The saved game is damaged or does not fit this version of the game.</text>
+	</string>
+	<string id="st_save_cannot_load">
+		<text>Cannot load the saved game "%s":</text>
+	</string>
+	<string id="st_save_not_found">
+		<text>no such file.</text>
+	</string>
+	<string id="st_save_not_a_save">
+		<text>not a saved game.</text>
+	</string>
+	<string id="st_save_old_version">
+		<text>saved by an older game version (save format %u, this game reads %u).</text>
+	</string>
+	<string id="st_save_new_version">
+		<text>saved by a newer game version (save format %u, this game reads %u).</text>
+	</string>
+	<string id="st_save_damaged">
+		<text>the saved game is damaged (sizes, checksums or packed data do not fit).</text>
+	</string>
+</string_table>

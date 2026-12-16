@@ -32,6 +32,9 @@ public:
 	static bool valid_saved_game(LPCSTR saved_game_name);
 	// all of the file (checksums, decompression), before a load; why: the reason when it cannot be loaded
 	static bool readable_saved_game(LPCSTR saved_game_name, string256& why);
+	// the same check for the load window: "" when it can be loaded, otherwise the reason in the player's language
+	// (the English one goes to the log)
+	static LPCSTR saved_game_problem(LPCSTR saved_game_name);
 	inline const _TIME_ID& game_time() const;
 	inline const _LEVEL_ID& level_id() const;
 	inline LPCSTR level_name() const;

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- the load window: why a saved game cannot be loaded (saved_game_problem, modxml_coop_saves.script) -->
+<string_table>
+	<string id="ui_st_invalid_saved_game">
+		<text>Сохранение повреждено или не подходит к этой версии игры.</text>
+	</string>
+	<string id="st_save_cannot_load">
+		<text>Нельзя загрузить сохранение «%s»:</text>
+	</string>
+	<string id="st_save_not_found">
+		<text>файл сохранения не найден.</text>
+	</string>
+	<string id="st_save_not_a_save">
+		<text>это не файл сохранения.</text>
+	</string>
+	<string id="st_save_old_version">
+		<text>сохранение сделано старой версией игры (формат %u, эта игра читает %u).</text>
+	</string>
+	<string id="st_save_new_version">
+		<text>сохранение сделано более новой версией игры (формат %u, эта игра читает %u).</text>
+	</string>
+	<string id="st_save_damaged">
+		<text>сохранение повреждено (размеры, контрольные суммы или сжатые данные не сходятся).</text>
+	</string>
+</string_table>
