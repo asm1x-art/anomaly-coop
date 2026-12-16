@@ -911,12 +911,7 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 
 		// Get contents of the script file and split by lines
 		std::vector<std::string> tokens;
-		std::string temp;
-		while (!l_tpFileReader->eof())
-		{
-			char c = l_tpFileReader->r_u8();
-			temp += c;
-		}
+		std::string temp(static_cast<const char*>(l_tpFileReader->pointer()), size_t(l_tpFileReader->length()));
 
 		std::stringstream stringStream(temp);
 		std::string line;
@@ -932,6 +927,12 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			Msg("%s", u);
 		}*/
 
+		// compiled once: a std::regex built per line cost ~0.5 s of every script load (17 scripts, ~20000 lines)
+		static const std::regex re_local_function(R"((^local)([\t ]+)(function)([\t ]+)([_a-zA-Z].*)([\t ]*)(\(.*$))");
+		static const std::regex re_local(R"((^local)([\t ]+)(.*))");
+		static const std::regex re_comment(R"((.*)--.*)");
+		static const std::regex re_comment_split(R"((.*)(--.*))");
+
 		for (auto& s : tokens) {
 
 			//Msg("%s", s.c_str());
@@ -940,12 +941,12 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			if (s.empty()) {
 				continue;
 			}
-
-			std::regex pattern;
+			if (s.compare(0, 5, "local") != 0) {
+				continue; // both patterns below start with ^local
+			}
 
 			//local function x(a,b,c)
-			pattern = std::regex(R"((^local)([\t ]+)(function)([\t ]+)([_a-zA-Z].*)([\t ]*)(\(.*$))");
-			if (unlocalRegex(unlocals, s, pattern, 5, "$3$4$5$6$7")) {
+			if (unlocalRegex(unlocals, s, re_local_function, 5, "$3$4$5$6$7")) {
 				unlocalPerformed = true;
 				continue;
 			}
@@ -954,14 +955,14 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			//local a
 			//local a,b,c = ... (if one of a,b,c is in unlocalizers list - all of them will be unlocalized)
 			//local x; local y; - unsupported yet
-			pattern = std::regex(R"((^local)([\t ]+)(.*))");
+			const std::regex& pattern = re_local;
 			if (std::regex_match(s, pattern)) {
 				std::smatch match;
 				std::regex_search(s, match, pattern);
 				std::string m = match[3];
 
 				// strip comments
-				std::regex r = std::regex(R"((.*)--.*)");
+				const std::regex& r = re_comment;
 				if (std::regex_match(m, r)) {
 					//Msg("found comments\n");
 					std::smatch noncomments;
@@ -982,7 +983,7 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 						if (!hasValue) {
 
 							// strip comments
-							std::regex r = std::regex(R"((.*)(--.*))");
+							const std::regex& r = re_comment_split;
 							if (std::regex_match(s, r)) {
 								//Msg("found comments\n");
 								std::smatch noncomments;
