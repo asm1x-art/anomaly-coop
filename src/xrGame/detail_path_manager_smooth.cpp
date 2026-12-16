@@ -952,14 +952,15 @@ void CDetailPathManager::build_smooth_path(
 		}
 		VERIFY3							((alvi && asp) || (!asp && !alvi) || show_restrictions(m_restricted_object),"Invalid restrictions (see log for details) for object ",*m_restricted_object->object().cName());
 #endif
-			m_restricted_object->add_border(start.vertex_id, dest.vertex_id);
+			if (!m_border_in_overlay)
+				m_restricted_object->add_border(start.vertex_id, dest.vertex_id);
 		}
 
 		xr_vector<STravelParamsIndex>& finish_params = m_use_dest_orientation ? m_start_params : m_dest_params;
 
 		if (!fill_key_points(level_path, intermediate_index, start, dest))
 		{
-			if (m_restricted_object)
+			if (m_restricted_object && !m_border_in_overlay)
 				m_restricted_object->remove_border();
 			return;
 		}
@@ -969,7 +970,7 @@ void CDetailPathManager::build_smooth_path(
 
 		build_path_via_key_points(start, dest, finish_params, straight_line_index, straight_line_index_negative);
 
-		if (m_restricted_object)
+		if (m_restricted_object && !m_border_in_overlay)
 			m_restricted_object->remove_border();
 
 	STOP_PROFILE;

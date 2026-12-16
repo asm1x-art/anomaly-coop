@@ -42,6 +42,10 @@ protected:
 	IC _vertex_id_type intermediate_vertex_id() const;
 
 	IC void build_path(const _vertex_id_type start_vertex_id, const _vertex_id_type dest_vertex_id);
+	// path jobs (ai_path_jobs.h): build_path split, the search itself made elsewhere
+	IC bool build_path_failed_before(const _vertex_id_type start_vertex_id, const _vertex_id_type dest_vertex_id) const;
+	IC void build_path_result(const _vertex_id_type start_vertex_id, const _vertex_id_type dest_vertex_id,
+	                          bool searched, bool failed, PATH& path);
 	IC virtual void before_search(const _vertex_id_type start_vertex_id, const _vertex_id_type dest_vertex_id);
 	IC virtual void after_search();
 	IC virtual bool check_vertex(const _vertex_id_type vertex_id) const;

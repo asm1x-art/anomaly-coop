@@ -19,6 +19,7 @@
 CDetailPathManager::CDetailPathManager(CRestrictedObject* object)
 {
 	m_restricted_object = object;
+	m_border_in_overlay = false;
 	m_dest_vertex_id = u32(-1);
 }
 

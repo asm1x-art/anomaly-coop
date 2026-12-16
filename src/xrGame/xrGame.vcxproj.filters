@@ -2745,6 +2745,12 @@
     <ClInclude Include="game_path_manager_inline.h">
       <Filter>AI\AComponents\MovementManager\PathManagers\GamePathManager</Filter>
     </ClInclude>
+    <ClInclude Include="level_graph_access_overlay.h">
+      <Filter>AI\AComponents\MovementManager\PathManagers\LevelPathManager</Filter>
+    </ClInclude>
+    <ClInclude Include="ai_path_jobs.h">
+      <Filter>AI\AComponents\MovementManager\PathManagers\LevelPathManager</Filter>
+    </ClInclude>
     <ClInclude Include="level_path_builder.h">
       <Filter>AI\AComponents\MovementManager\PathManagers\LevelPathManager</Filter>
     </ClInclude>
@@ -7552,6 +7558,9 @@
     </ClCompile>
     <ClCompile Include="location_manager.cpp">
       <Filter>AI\AComponents\MovementManager\LocationManager</Filter>
+    </ClCompile>
+    <ClCompile Include="ai_path_jobs.cpp">
+      <Filter>AI\AComponents\MovementManager\PathManagers\LevelPathManager</Filter>
     </ClCompile>
     <ClCompile Include="detail_path_manager.cpp">
       <Filter>AI\AComponents\MovementManager\PathManagers\DetailPathManager</Filter>

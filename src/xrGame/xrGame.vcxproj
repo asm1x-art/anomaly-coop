@@ -1290,6 +1290,8 @@
     <ClInclude Include="Level_network_Demo.h" />
     <ClInclude Include="Level_network_map_sync.h" />
     <ClInclude Include="level_path_builder.h" />
+    <ClInclude Include="ai_path_jobs.h" />
+    <ClInclude Include="level_graph_access_overlay.h" />
     <ClInclude Include="level_path_manager.h" />
     <ClInclude Include="level_path_manager_inline.h" />
     <ClInclude Include="level_sounds.h" />
@@ -2784,6 +2786,7 @@
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
     </ClCompile>
     <ClCompile Include="detail_path_manager.cpp" />
+    <ClCompile Include="ai_path_jobs.cpp" />
     <ClCompile Include="detail_path_manager_smooth.cpp" />
     <ClCompile Include="doors_actor.cpp" />
     <ClCompile Include="doors_door.cpp">

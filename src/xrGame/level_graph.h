@@ -17,6 +17,7 @@
 #include "alife_space.h"
 #include "level_graph_space.h"
 #include "game_graph_space.h"
+#include "level_graph_access_overlay.h"
 
 #include "../Include/xrRender/DebugShader.h"
 
@@ -110,6 +111,22 @@ public:
 	IC void clear_mask_no_check(u32 vertex_id);
 
 	IC bool is_accessible(const u32 vertex_id) const;
+
+	// Path jobs (ai_path_jobs.h, ai_mt_paths). m_access_mask is one mask for the whole level, set and cleared around
+	// every search (restriction borders, obstacles), and xr_vector<bool> packs bits, so even writes to different
+	// vertices race. A thread that searches paths in parallel therefore never writes it: it sets an access overlay
+	// of its own (access_overlay_scope), set_mask/clear_mask then go into the overlay and is_accessible reads the
+	// mask and the overlay. No other thread writes m_access_mask while path jobs search (they run inside the
+	// device's second-thread window, see ai_path_jobs.cpp). Without an overlay everything is as before.
+	typedef CLevelGraphAccessOverlay CAccessOverlay;
+	static thread_local CAccessOverlay* t_access_overlay;
+	struct access_overlay_scope
+	{
+		CAccessOverlay* m_saved;
+		access_overlay_scope(CAccessOverlay* overlay) : m_saved(t_access_overlay) { t_access_overlay = overlay; }
+		~access_overlay_scope() { t_access_overlay = m_saved; }
+	};
+
 	IC void level_id(const GameGraph::_LEVEL_ID& level_id);
 	IC u32 max_x() const;
 	IC u32 max_z() const;
