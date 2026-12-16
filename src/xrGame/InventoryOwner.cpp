@@ -26,6 +26,8 @@
 #include "alife_object_registry.h"
 #include "CustomOutfit.h"
 #include "Bolt.h"
+#include "coop/coop_net.h"
+#include "coop/coop_world.h"
 #include "string_table.h"
 
 CInventoryOwner::CInventoryOwner()
@@ -375,6 +377,12 @@ void CInventoryOwner::spawn_supplies()
 	VERIFY(game_object);
 	if (smart_cast<CBaseMonster*>(this)) return;
 
+	// Co-op: an NPC's bolt is each game's own (made here as the NPC comes online, never sent nor saved), so a body
+	// coming online gets none: the others' copies of the body would hold another one or none
+	const CEntityAlive* alive = smart_cast<const CEntityAlive*>(this);
+	if (coop::is_link_up() && alive && !alive->g_Alive())
+		return;
+
 	if (use_bolts())
 		Level().spawn_item("bolt", game_object->Position(), game_object->ai_location().level_vertex_id(),
 		                   game_object->ID());
@@ -499,6 +507,18 @@ void CInventoryOwner::OnItemDrop(CInventoryItem* inventory_item, bool just_befor
 {
 	CGameObject* object = smart_cast<CGameObject*>(this);
 	VERIFY(object);
+
+	// Co-op: an NPC's bolt is our game's own (spawn_supplies): out of a body it goes, here only, and the others are
+	// not told of a drop (it would lie on the ground in our game alone)
+	const CEntityAlive* alive = smart_cast<const CEntityAlive*>(this);
+	if (!just_before_destroy && coop::is_link_up() && alive && !alive->g_Alive() && !smart_cast<CActor*>(this) &&
+	    smart_cast<CBolt*>(inventory_item) && coop::is_local_object(inventory_item->object().ID()))
+	{
+		detach(inventory_item);
+		inventory_item->object().DestroyObject();
+		return;
+	}
+
 	object->callback(GameObject::eOnItemDrop)(inventory_item->object().lua_game_object());
 
 	detach(inventory_item);

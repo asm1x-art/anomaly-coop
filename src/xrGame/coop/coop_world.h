@@ -85,6 +85,8 @@ namespace coop
 	// replayed while the save loads, nothing online yet (coop_save.cpp on_world_loaded). Replaying what the save
 	// already has changes nothing: an item where it should be stays, the dead don't die again.
 	void replay_journal();
+	// a message of the journal as it comes with the world: the ids it spawns are held until the replay (coop_ids.h)
+	void note_journal_message(const u8* data, u32 size);
 
 	// from other clients
 	void apply_entity_death(NET_Packet& P);

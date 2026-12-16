@@ -17,4 +17,8 @@ namespace coop
 	void want_new_character_ids(); // a new character's first entry: a bigger reserve ([coop_ids] new_character_ids)
 	void reset_id_blocks();  // on disconnect
 	void print_id_status();
+	// The world's journal spawns these ids when it is replayed: none of them is handed out before that. After a
+	// world reload (a lone death) our blocks look free where our own earlier things are still to be replayed.
+	void hold_for_journal(xr_object_id id);
+	void release_journal_hold();
 }

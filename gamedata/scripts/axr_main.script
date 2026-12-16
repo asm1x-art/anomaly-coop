@@ -586,6 +586,12 @@ function callback_set(name, func_or_userdata, before_funcs, after_funcs, priorit
 	if native then native.changed(name) end
 end
 
+-- co-op: the listeners of a callback (function or userdata -> priority), for the host to take some off
+-- (coop_host_guard.script); nil for a callback that doesn't exist
+function callback_listeners(name)
+	return intercepts[name]
+end
+
 function callback_unset(name,func_or_userdata)
 	if (intercepts[name]) then
 		intercepts[name][func_or_userdata] = nil

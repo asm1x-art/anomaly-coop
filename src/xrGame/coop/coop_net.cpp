@@ -547,7 +547,10 @@ namespace coop
 			break;
 		case M_JOURNAL:
 			if (world_downloading())
+			{
 				m_journal.emplace_back().assign(P.B.data + P.r_tell(), P.B.data + P.B.count);
+				note_journal_message(m_journal.back().data(), u32(m_journal.back().size()));
+			}
 			break;
 		case M_ADMIN_STATE:
 		case M_ADMIN_RESULT:
@@ -1058,6 +1061,7 @@ namespace coop
 				type == M_SCRIPT_EVENT || type == M_OBJECT_STATE || type == M_ENTITY_DEATH;
 		}), inbox.end());
 		g_client.m_journal.clear();
+		release_journal_hold();
 	}
 	bool is_host_id(u32 id) { return id && id == g_client.m_host_id; }
 	bool host_runs_world() { return is_connected() && is_host_id(g_client.master()); }

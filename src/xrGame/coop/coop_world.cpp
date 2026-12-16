@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "coop_world.h"
 #include "coop_net.h"
+#include "coop_save.h"
+#include "coop_ids.h"
 #include "coop_shadow.h"
 #include "Level.h"
 #include "Actor.h"
@@ -121,7 +123,7 @@ namespace coop
 
 	static bool should_send()
 	{
-		return !g_applying && level_running() && is_connected();
+		return !g_applying && level_running() && is_connected() && !world_left_behind();
 	}
 
 	static void skip(LPCSTR what, xr_object_id id, LPCSTR reason)
@@ -225,13 +227,47 @@ namespace coop
 		return peer ? peer_name(peer) : "";
 	}
 
+	// An NPC's bolt is our game's own (CInventoryOwner::spawn_supplies, a local object): the others' copies of the
+	// body hold another bolt or none. A body keeps none in any game, so everyone finds the same things on it.
+	static void release_own_bolts(CSE_ALifeCreatureAbstract* body)
+	{
+		if (!level_running())
+			return;
+		const xr_vector<xr_object_id> children = body->children; // a release takes the bolt off the list
+		for (xr_object_id child : children)
+		{
+			CSE_ALifeDynamicObject* item = ai().alife().objects().object(child, true);
+			if (!item || !smart_cast<CSE_ALifeItemBolt*>(item) || !local_objects().count(child))
+				continue;
+			if (debug_mode)
+				Msg("[coop dbg] bolt %u of the body of %s (id=%u) released here only", child, body->name_replace(), body->ID);
+			if (!item->m_bOnline)
+				alife_rw().release(item, true); // a local object's release stays here (on_object_released)
+			else if (CObject* object = Level().Objects.net_Find(child))
+			{
+				NET_Packet E;
+				E.w_begin(M_EVENT);
+				E.w_u32(Level().timeServer());
+				E.w_u16(GE_DESTROY);
+				E.w_u32(object->ID());
+				Level().Send(E, net_flags(TRUE, TRUE));
+			}
+		}
+	}
+
 	void on_creature_death(CSE_ALifeCreatureAbstract* victim, CSE_Abstract* killer)
 	{
-		if (g_remote_deaths.erase(victim->ID))
-			return;
-
 		// each client has its own actor under the same id
 		if (smart_cast<CSE_ALifeCreatureActor*>(victim))
+		{
+			g_remote_deaths.erase(victim->ID);
+			return;
+		}
+
+		if (is_connected())
+			release_own_bolts(victim);
+
+		if (g_remote_deaths.erase(victim->ID))
 			return;
 
 		if (!is_connected() || !level_running())
@@ -1202,6 +1238,34 @@ namespace coop
 		alife_rw().release(object, true);
 		g_applying = false;
 	}
+	void note_journal_message(const u8* data, u32 size)
+	{
+		NET_Packet P;
+		P.construct(data, size);
+		u16 type;
+		P.r_begin(type);
+		if (type != M_OBJECT_SPAWN)
+			return;
+		P.r_u32(); // sender
+		const u16 spawn_size = P.r_u16();
+		NET_Packet spawn;
+		spawn.construct(&P.B.data[P.r_tell()], spawn_size);
+		// CSE_Abstract::Spawn_Read's header, up to the id
+		u16 spawn_type, respawn;
+		u8 header, rp;
+		string256 name;
+		Fvector v;
+		spawn.r_begin(spawn_type);
+		spawn.r_stringZ(name);
+		spawn.r_stringZ(name);
+		spawn.r_u8(header);
+		spawn.r_u8(rp);
+		spawn.r_vec3(v);
+		spawn.r_vec3(v);
+		spawn.r_u16(respawn);
+		hold_for_journal(r_object_id(spawn, header == SPAWN_HEADER_IDS32));
+	}
+
 	void replay_journal()
 	{
 		xr_vector<xr_vector<u8>> journal, events;
@@ -1228,6 +1292,7 @@ namespace coop
 			}
 		}
 		g_replaying = false;
+		release_journal_hold();
 		defer_messages(events);
 	}
 	// After a save's things: where we took things from since it (M_TAKEN). The last place of each wins.

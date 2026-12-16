@@ -67,6 +67,10 @@ namespace coop
 	static u32 g_server_revision = 0;
 
 	static u32 g_in_world = 0;            // revision of the coop world this game runs, 0: none
+	// The server took the world back to a save (a lone death): the level still running until the download loads is
+	// no longer the world. What it does then (a trader's restock...) is not sent: its new ids come from the local
+	// generator, which hands out ids of others' objects ("remote spawn ... id already taken here").
+	static bool g_left_behind = false;
 	static bool g_downloading = false;
 	static xr_vector<u8> g_download[WORLD_FILE_COUNT];
 	static bool g_load_pending = false;
@@ -696,6 +700,7 @@ namespace coop
 			return;
 		Msg("[coop] the world went back to a save: loading it again");
 		g_in_world = 0;
+		g_left_behind = true;
 	}
 
 	// Out of the game: to the main menu ("End game"), to the desktop (Quit, Alt+F4, the window's close
@@ -779,6 +784,11 @@ namespace coop
 	bool runs_shared_world()
 	{
 		return g_in_world || g_loading;
+	}
+
+	bool world_left_behind()
+	{
+		return g_left_behind;
 	}
 
 	// the character is called by our co-op name, whoever's actor the save holds
@@ -867,6 +877,7 @@ namespace coop
 			// Engine.Event defers the actual start, so this is safe from a frame callback
 			g_load_pending = false;
 			g_loading = true;
+			g_left_behind = false;
 			// someone else's actor in the save: ours goes on it (its Lua part is taken first thing in the load)
 			begin_progress_load(!is_mine(g_loading_owner), g_join_requested);
 			string256 command;
@@ -943,6 +954,7 @@ namespace coop
 		g_downloading = false;
 		g_load_pending = false;
 		g_in_world = 0;
+		g_left_behind = false;
 		g_choice_due = false;
 		g_choice_waiting = false;
 	}

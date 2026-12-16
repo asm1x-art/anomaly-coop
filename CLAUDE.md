@@ -80,6 +80,10 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `Memory.mem_usage()` and `stat_memory` walk the whole heap under its lock: 0.2-0.6 s each with a level loaded (more under Wine). Never put them on a load/save path; loading prints them only with `load_mem_stats 1` (task 12).
 - `CXml::Load` expands `#include` text per load and reuses each include's text within that load (character_desc_general.xml: 42000 includes). Anything that makes an include's expansion depend on more than its name (path, CXml state) must drop that cache. DXML (`_G.COnXmlRead`) then parses each XML again in Lua: main menu ~4 s of the start.
 - `src/xrServerEntities/xml_str_id_loader.h` is UTF-8 (most engine sources are cp1251/ASCII): edit it as UTF-8.
+- After a lone death the server takes the world back (M_WORLD_RELOAD) while the old level still runs until the download loads: nothing it does may reach the others (a trader restock there released and re-made ~450 things with local-generator ids, "remote spawn ... id already taken"); `coop::world_left_behind()` gates `should_send`.
+- A world reload replays the journal onto the world's save: our own blocks then look free where our earlier things are still to be replayed, and a shadow made mid-replay took one of those ids. The journal's spawn ids are held (`hold_for_journal`) from download to the end of the replay.
+- An NPC's bolt is each game's own (`CInventoryOwner::spawn_supplies` on every net_Spawn, a local object, never saved): bodies drop it in co-op (`release_own_bolts`) and a body coming online gets none, or games disagree about what a body holds.
+- Anomaly's Lua `printf` formats `%d` wrongly (prints `%d` or a wrapped number): use `%s`.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
