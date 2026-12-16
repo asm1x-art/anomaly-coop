@@ -29,7 +29,7 @@ void CRenderDevice::Destroy(void)
 	Log("Destroying Direct3D...");
 
 	ShowCursor(TRUE);
-	ClipCursor(NULL);
+	xr_clip_cursor(NULL);
 	m_pRender->ValidateHW();
 
 	_Destroy(FALSE);
@@ -118,7 +118,7 @@ void CRenderDevice::Reset(bool precache)
 	clientWidth = winRect.right;
 	clientHeight = winRect.bottom;
 	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	xr_clip_cursor(&winRect);
 #endif
 
 	m_imgui.OnDeviceResetEnd();
@@ -193,7 +193,7 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 	clientWidth  = winRect.right;
 	clientHeight = winRect.bottom;
 	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	xr_clip_cursor(&winRect);
 #endif
 
 	m_imgui.OnDeviceResetEnd();

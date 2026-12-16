@@ -616,7 +616,7 @@ public:
 		Device.clientWidth = winRect.right;
 		Device.clientHeight = winRect.bottom;
 		MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-		ClipCursor(&winRect);
+		xr_clip_cursor(&winRect);
 	}
 };
 //-----------------------------------------------------------------------

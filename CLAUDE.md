@@ -64,6 +64,11 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - xrCore `crc32()` is not portable: SSE4.2 CRC32C where the CPU has it, a table CRC otherwise; never store it in files or send it. Saves use `save_file::crc32_ieee` (the same as zlib and coop-server `save_parts.js`).
 - `rtc_decompress` is unchecked `lzo1x_decompress`: a damaged save crashed the game. Saves are read through `save_file::read` (`lzo1x_decompress_safe`, sizes and CRCs checked) and refused with a reason, never a crash.
 - Saves in parts (`XRS2`, `save_file.h`, `[save_format]` in mod_system_coop.ltx) need protocol 31: older builds can't load them; `parts = false` writes the old one-piece layout. Old one-piece saves have no checksum: damage there shows only if the LZO data breaks.
+- The co-op ACK counts every message read off the socket (`m_received_bytes`, worker thread), not the ones handled: messages dropped (world download, a departed player), held for later or kept off the inbox (TIME, PONG) were never counted, the ACK fell behind for good and the server held back all states for that game (no players or NPCs for 30 min). The server also takes a game whose ACKs keep coming yet stay over `inflight_kb` behind for `[net] ack_stall_ms` as caught up, and logs it.
+- `coop_progress` puts our worn things back by id and section: after a death the world goes back to an older save and an id can be another thing (a bolt moved into the pistol slot crashed `CInventory::Update`, null HUD item).
+- Join race: WELCOME can come before the main menu exists (logo video); `coop_on_character_needed` then waits for the menu's first update (`modxml_coop_menu.script`), otherwise nobody asks again and the client stays in the menu.
+- Headless games (`-null_render`, `-coop_host`) never clip the cursor or take the focus (`xr_clip_cursor`, device.h): a hidden 640x480 window trapped the player's cursor.
+- `coop.clock()` is a double of game ms (~6.4e13): Anomaly's `printf` with `%d` shows it as a negative 32-bit number; format it with `string.format("%.0f")`.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -124,6 +129,16 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - coop-server tests with made-up dates must fix every file time they depend on (`fs.utimesSync`): a file left at "now" sorted differently once the clock passed the made-up dates (crashes.test.js "crashes grouped").
 - ltx values lose their spaces (`step = console, save x` reads "savex"): a bot's console step takes the command and its argument as two values (`console, save, x`).
 - Save size and time: `tools/saves/bench.sh` (offline, the stand's game, scenario coop_bot_savebench), `tools/saves/scop.py` shows a save's parts and how many are new against another save.
+- Tests on the PC never move the system cursor or send global input (the player may be using the PC); test windows go to the 2nd monitor with `SetWindowPos(..., SWP_ASYNCWINDOWPOS)` and an explicit size.
+- Before adding game instances on the PC check the commit limit: a client takes ~10 GB of private memory.
+- Anomaly's Lua `printf` doesn't do `%.1f` (or 64-bit `%d`): build the text with `string.format` first.
+- `modxml_*` `on_xml_read` runs before the main menu exists; `on_game_start` only with a game loaded. `-nosplashwindow` skips the splash.
+- coop-server `max_players` lives in `data/settings.json` `rules.max_players`; a pre-made settings.json must list the factions.
+- A fresh worktree needs `src/3rd party/nvngx_dlss` (copy it or run `tools/dlss/get_dlss_sdk.ps1`) before the first build; if built without it, touch dlss.cpp and rebuild.
+- `start server(all/single/alife/new)` needs `new_game_map` next to `new_game_faction` in `[character_creation]` of axr_options.ltx.
+- Loading an incompatible save exits the game after OK: never in automated runs.
+- An empty world is seeded without clicks via `-coop_connect` plus a bot `save` step (`-coop_bot`); a test copy of the game without copying db\ points `$arch_dir$` in fsgame.ltx at the original.
+- Bots on the stand: `[coop_bot_death]` dies once (`die` step: back to its own save, the world again, things put back) and goes on walking and travelling.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.

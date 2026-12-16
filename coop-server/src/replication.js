@@ -13,6 +13,8 @@ export const NET_DEFAULTS = {
   congest_kb: 64,            // a game's link with more than this waiting to go out is backed up: states wait for it
   inflight_kb: 16,           // ... or with more than this sent and not yet handled by the game, as its ACKs say (the
                              // system's own send buffer can hold seconds of a slow link: the game's word is what counts)
+  ack_stall_ms: 10000,       // a game whose ACKs keep coming but stay more than inflight_kb behind this long counts
+                             // wrong (0: never): taken as caught up, so states don't stop for it for good
   // a level's NPCs (protocol 29, createNpcReplication)
   npc_near_m: 50,        // m: NPCs this near a player go to its game with every snapshot of the authority's
   npc_mid_m: 120,        // m: up to here at most every npc_mid_ms, farther every npc_far_ms
@@ -44,13 +46,19 @@ export function countIn(stats, type, bytes) {
 // and must not come after it). state: written at once unless the link is backed up, else held under key, the newer
 // one taking the older one's place. The held ones go when the link has drained. Backed up: more than congestBytes
 // waiting in Node, or, once the game has said how much it handled (ack, M.ACK), more than inflightBytes on the way.
+// stallMs, onStall(behindBytes): ACKs that keep coming yet stay more than inflightBytes behind for stallMs are off (a
+// game that lost count: PC check 2026-12-16, every state held from it for 30 min): from then on its count is taken
+// as that much further on, and onStall says so.
 export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 1024,
-  inflightBytes = NET_DEFAULTS.inflight_kb * 1024, stats = createNetStats(), onBytes = () => {} } = {}) {
+  inflightBytes = NET_DEFAULTS.inflight_kb * 1024, stallMs = NET_DEFAULTS.ack_stall_ms, onStall = () => {},
+  stats = createNetStats(), onBytes = () => {} } = {}) {
   const held = new Map(); // key -> { from, type, payload }
   let written = 0; // bytes written this connection, wrapping at 32 bits as the game's count does
   let acked = null; // what the game last said it handled (null: it never said: an older game)
-  const backedUp = () => socket.writableLength > congestBytes ||
-    (acked !== null && ((written - acked) >>> 0) > inflightBytes);
+  let skew = 0; // added to the game's count once it was found off
+  let behindSince = null; // the first ACK of a run that stayed more than inflightBytes behind
+  const inFlight = () => (written - acked - skew) >>> 0;
+  const backedUp = () => socket.writableLength > congestBytes || (acked !== null && inFlight() > inflightBytes);
   const write = (type, payload) => {
     const frame = encode(type, payload);
     written = (written + frame.length) >>> 0;
@@ -103,11 +111,20 @@ export function createOutbox(socket, { congestBytes = NET_DEFAULTS.congest_kb * 
     },
     forget,
     backedUp,
-    ack(bytes) {
+    ack(bytes, now = Date.now()) {
       acked = bytes >>> 0;
+      if (inFlight() >= 0x80000000) skew = (written - acked) >>> 0; // ahead of what it was taken for: as it says
+      if (inFlight() <= inflightBytes) behindSince = null;
+      else if (behindSince === null) behindSince = now;
+      else if (stallMs && now - behindSince >= stallMs) {
+        const behind = inFlight();
+        skew = (written - acked) >>> 0;
+        behindSince = null;
+        onStall(behind);
+      }
       if (held.size && !backedUp()) flush();
     },
-    inFlight: () => (acked === null ? null : (written - acked) >>> 0),
+    inFlight: () => (acked === null ? null : inFlight()),
     written: () => written,
     heldCount: () => held.size,
   };

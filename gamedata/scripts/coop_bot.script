@@ -281,6 +281,21 @@ actions.console = {
 	end,
 }
 
+-- die: the bot's actor dies (a death in co-op: back to our own save, the world loaded again, our things put back); the
+-- scenario goes on with the next step once the actor is there again
+actions.die = {
+	start = function()
+		status("die")
+		local f = io.open(getFS():update_path("$app_data_root$", "coop_bot_resume.txt"), "w")
+		if f then
+			f:write(step, "\n")
+			f:close()
+		end
+		db.actor:kill(db.actor)
+		return nil
+	end,
+}
+
 -- quit: the game ends (the test driver sees it in the status file)
 actions.quit = {
 	start = function()

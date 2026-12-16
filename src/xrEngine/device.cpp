@@ -691,7 +691,8 @@ void CRenderDevice::Run()
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
-	SetForegroundWindow(m_hWnd);
+	if (!g_coop_headless) // its window is hidden: the player keeps the focus
+		SetForegroundWindow(m_hWnd);
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread
@@ -872,14 +873,14 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 					RECT winRect;
 					GetClientRect(m_hWnd, &winRect);
 					MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-					ClipCursor(&winRect);
+					xr_clip_cursor(&winRect);
 				}
 				pInput->OnAppActivate();
 			}
 			else
 			{
 				ShowCursor(TRUE);
-				ClipCursor(NULL);
+				xr_clip_cursor(NULL);
 				pInput->OnAppDeactivate();
 			}
 		}
@@ -906,7 +907,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 				RECT winRect;
 				GetClientRect(m_hWnd, &winRect);
 				MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-				ClipCursor(&winRect);
+				xr_clip_cursor(&winRect);
 			}
 #endif // #ifndef DEDICATED_SERVER
 		}
@@ -915,7 +916,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 			app_inactive_time_start = TimerMM.GetElapsed_ms();
 			Device.seqAppDeactivate.Process(rp_AppDeactivate);
 			ShowCursor(TRUE);
-			ClipCursor(NULL);
+			xr_clip_cursor(NULL);
 		}
 	}
 }
