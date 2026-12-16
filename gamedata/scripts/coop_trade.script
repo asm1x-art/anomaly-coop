@@ -20,6 +20,33 @@ local function tell(action, to, ...)
 	coop_sync.send_event("trade", action, to, ...)
 end
 
+-- The server's anti-cheat money limits (coop-server anticheat.js, SETTINGS ac_money_max / ac_money_hour; none or 0: no
+-- limit, as with the anti-cheat off): what we may give now. A transfer the server refuses never reaches the other
+-- player, and our game has taken the money already, so we never send one.
+local HOUR_MS = 3600000
+local given = {} -- { time_global(), amount } of our transfers within the last hour
+
+function money_limit()
+	local limit = db.actor:money()
+	local max = coop_rules.number("ac_money_max", 0)
+	if max > 0 then
+		limit = math.min(limit, max)
+	end
+	local hour = coop_rules.number("ac_money_hour", 0)
+	if hour > 0 then
+		local now, sum, kept = time_global(), 0, {}
+		for _, g in ipairs(given) do
+			if now - g[1] < HOUR_MS then
+				sum = sum + g[2]
+				kept[#kept + 1] = g
+			end
+		end
+		given = kept
+		limit = math.min(limit, math.max(0, hour - sum))
+	end
+	return limit
+end
+
 local function peer_of(name)
 	for _, p in ipairs(coop.peers()) do
 		if p.name == name then
@@ -233,7 +260,7 @@ function UICoopTrade:On_CC_DragDrop(bag, idx)
 end
 
 function UICoopTrade:OnMoney()
-	local money = math.max(0, math.min(math.floor(tonumber(self.edit_money:GetText()) or 0), db.actor:money()))
+	local money = math.max(0, math.min(math.floor(tonumber(self.edit_money:GetText()) or 0), money_limit()))
 	if money ~= session.money then
 		session.money = money
 		changed()
@@ -328,7 +355,7 @@ end
 
 -- everything we give is still ours to give
 local function can_hand_over()
-	if session.money > db.actor:money() then
+	if session.money > money_limit() then
 		return false
 	end
 	for id in pairs(session.mine) do
@@ -350,6 +377,7 @@ local function hand_over()
 	end
 	if session.money > 0 then
 		db.actor:give_money(-session.money)
+		given[#given + 1] = { time_global(), session.money }
 		tell("money", session.name, session.money)
 	end
 	printf("[coop] traded with %s: %s things and %s money given", session.name, given, session.money)
@@ -377,10 +405,11 @@ end
 
 -- money straight to another player, no trade (the PDA's Group tab): they get it as from a trade
 function send_money(name, amount)
-	if amount <= 0 or amount > db.actor:money() then
+	if amount <= 0 or amount > money_limit() then
 		return false
 	end
 	db.actor:give_money(-amount)
+	given[#given + 1] = { time_global(), amount }
 	tell("money", name, amount)
 	printf("[coop] %s money sent to %s", amount, name)
 	return true

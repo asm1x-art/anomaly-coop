@@ -15,6 +15,7 @@ import { NET_DEFAULTS, createNetStats, countIn, createOutbox, createNpcReplicati
   WORLD_ACTIONS, WORLD_HITS } from './replication.js';
 import { openSymbols } from './symbols.js';
 import { openCrashes } from './crashes.js';
+import { createAnticheat } from './anticheat.js';
 import path from 'node:path';
 
 const PUBLIC_NEWS = 30; // the newest news in the public status
@@ -29,11 +30,12 @@ const PUBLIC_NEWS = 30; // the newest news in the public status
 // dropped (server.cfg idle_timeout; 0: never): a game that lost its way here without a word (its packets lost, its PC
 // gone) would hold its place until the system gave up resending, a quarter of an hour. logMaxMb: the most a log or
 // crash dump a game sends may be, unpacked (server.cfg log_max_mb; 0: none taken). symbolizer: llvm-symbolizer's
-// path, for the crash dumps' files and lines (server.cfg symbolizer)
+// path, for the crash dumps' files and lines (server.cfg symbolizer). anticheat: server.cfg [anticheat] (anticheat.js);
+// off (the default) nothing is checked
 export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', log = console.log, hostSecret = null,
   journalOverlapMs = 60000, autosaveMinutes = null, pauseWhenEmpty = false, adminPassword = null, builds = {},
   news: newsConfig = {}, adminLockMs = 5 * 60000, allowTests = false, language = 'rus', idleTimeoutMs = 0, logMaxMb = 32,
-  symbolizer = 'llvm-symbolizer', net: netConfig = {} } = {}) {
+  symbolizer = 'llvm-symbolizer', net: netConfig = {}, anticheat: anticheatConfig = {} } = {}) {
   // how states go out (replication.js, server.cfg [net])
   const netCfg = { ...NET_DEFAULTS, ...netConfig };
   const netStats = createNetStats();
@@ -50,6 +52,9 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
   // id -> name: every player and the host so far, for the journal's ids; ids go on growing across runs
   const names = storage.clientNames();
   let nextId = Math.max(0, ...names.keys()) + 1;
+  // null when off: then nothing below checks or keeps anything for it
+  const anticheat = createAnticheat(anticheatConfig, { log, dataDir, nameOf: (id) => names.get(id) ?? null });
+  log(anticheat ? 'anti-cheat on' : 'anti-cheat off');
   const clients = new Map(); // id -> { send, name, state, host, socket }
   // what happened, for the Telegram bot (coop.on): joined, left { name }; host_up, host_down; save_failed;
   // crash { name, title, count }: a game sent its crash dump
@@ -163,7 +168,8 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
 language=${language}` +
     (autosaveMinutes === null ? '' : `
 autosave_minutes=${autosaveMinutes}`) + (allowTests ? `
-tests=1` : ''));
+tests=1` : '') + (anticheat ? `
+${anticheat.settingsText()}` : ''));
   // The host's world with no player in it: it lives on (the rule offline_sim: time, A-Life, surges, as the host's
   // game runs them), or stands while nobody is in it (time in the Zone runs many times faster). Only the host is
   // told, the players' games never run an empty world.
@@ -555,6 +561,7 @@ tests=1` : ''));
     const now = storage.rollback(revision);
     if (!now) return 0;
     setJournal([]); // the changes since were made to the world as it was
+    anticheat?.forgetWorld();
     log(`world taken back to revision ${revision} (${how}): revision ${now}`);
     // the clock goes back with it, to the time that save was made
     const back = storage.saves().at(-1).clock;
@@ -841,6 +848,21 @@ tests=1` : ''));
       stallMs: netCfg.ack_stall_ms, onBytes: (bytes) => (traffic.out += bytes),
       onStall: (behind) => log(`[${id}] '${client?.name}' says it is ${Math.round(behind / 1024)} KB behind for ${netCfg.ack_stall_ms} ms while its ACKs keep coming: its count is off, taken as caught up`) });
     const send = (type, payload, from = null) => out.send(type, payload, from);
+    // the anti-cheat refused what this game sent: the admins hear of the first, kick_after of them drop the player
+    const cheated = (why) => {
+      const { kick, first, count } = anticheat.violation(id, client, why);
+      if (first) events.emit('cheat', { name: client.name, why });
+      if (!kick) return;
+      log(`[anticheat] [${id}] '${client.name}' dropped after ${count} violations`);
+      events.emit('cheat_kick', { name: client.name, count });
+      link.drop();
+    };
+    // a world message the anti-cheat doesn't pass on (anticheat.js item)
+    const refusedItem = (type, payload) => {
+      const verdict = anticheat.item(client, type, payload);
+      if (verdict?.why) cheated(verdict.why);
+      return !!verdict;
+    };
     let client = null; // set after HELLO
     let upload = null; // { files: Buffer[] } while this client sends the world
     // drop: off the server now, the others told at once (a dead connection's 'close' may be long in coming)
@@ -851,6 +873,7 @@ tests=1` : ''));
     links.add(link);
 
     const handle = (type, payload) => {
+      if (anticheat && socket.destroyed) return; // dropped by the anti-cheat: the rest of what came goes nowhere
       countIn(netStats, type, payload.length + 6);
       if (!client && type !== M.HELLO) {
         log(`[${id}] message ${type} before HELLO, dropping`);
@@ -1024,6 +1047,11 @@ tests=1` : ''));
               broadcast(id, M.FACT, Buffer.from(payload));
             }
             send(M.FACT, Buffer.concat([stringZ(key), stringZ(kept || value)]));
+            break;
+          }
+          const why = anticheat?.fact(client, key, value, storage.facts());
+          if (why) {
+            cheated(why);
             break;
           }
           if (key && storage.setFact(key, value)) {
@@ -1307,16 +1335,19 @@ tests=1` : ''));
             const item = payload.readUInt32LE(0);
             const at = payload.indexOf(0, 4) + 1;
             const taken = takes.get(item);
-            if (type === M.ITEM_PARENT && at > 0 && payload[at] === PLACE_SENDER_ACTOR) {
-              const now = Date.now();
-              if (taken && taken.by !== id && clients.has(taken.by) && now - taken.at < TAKE_RACE_MS) {
-                log(`[${id}] '${client.name}' took item ${item} that '${clients.get(taken.by).name}' took ${now - taken.at} ms before: not passed on`);
-                break;
-              }
+            const take = type === M.ITEM_PARENT && at > 0 && payload[at] === PLACE_SENDER_ACTOR;
+            const now = Date.now();
+            if (take && taken && taken.by !== id && clients.has(taken.by) && now - taken.at < TAKE_RACE_MS) {
+              log(`[${id}] '${client.name}' took item ${item} that '${clients.get(taken.by).name}' took ${now - taken.at} ms before: not passed on`);
+              break;
+            }
+            // the anti-cheat's word after the race's (the second take of a race is no cheat), before the take counts
+            if (anticheat && refusedItem(type, payload)) break;
+            if (take) {
               takes.set(item, { by: id, at: now });
               if (takes.size > 4096) for (const [k, t] of takes) if (now - t.at >= TAKE_RACE_MS) takes.delete(k);
             } else takes.delete(item);
-          }
+          } else if (anticheat && type !== M.SCRIPT_EVENT && refusedItem(type, payload)) break;
           if (type === M.SCRIPT_EVENT) {
             const name = readStringZ(payload, 0);
             if (name === ADMIN_EVENT) break; // the server's own: a game may not send it
@@ -1327,6 +1358,11 @@ tests=1` : ''));
             if (name === ADMIN_INFO) { // a game's state for the admin window, the server's only
               const [health, rank, god, money, lvid, gvid] = readStringZ(payload, payload.indexOf(0) + 1).split('\t').map(Number);
               client.info = { health, rank, god, money, lvid, gvid };
+              break;
+            }
+            const why = anticheat?.event(client, name, readStringZ(payload, payload.indexOf(0) + 1));
+            if (why) {
+              cheated(why);
               break;
             }
           }
@@ -1393,6 +1429,7 @@ tests=1` : ''));
       if (!clients.has(id)) return;
       clients.delete(id);
       forgetStates(id);
+      anticheat?.left(id);
       if (!client.host && client.inWorld) leaving(client);
       if (client.host) {
         hostId = null;
@@ -1504,6 +1541,7 @@ tests=1` : ''));
       news.clear();
       clock.clear();
       journal = [];
+      anticheat?.forgetWorld();
       idLeases.clear();
       groups.length = 0;
       log('world reset on the admin page');
