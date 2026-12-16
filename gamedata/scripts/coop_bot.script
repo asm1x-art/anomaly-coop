@@ -11,6 +11,7 @@ local S = "coop_bot"
 
 local scenario = nil -- the scenario's name from the command line, nil: not a bot
 local steps = {}     -- { action, args... } from the scenario's section
+local spawned = {}   -- ids made by spawn steps, for the next pickup
 local step = 0       -- the step running now
 local state = nil    -- the running step's own data
 local started_at = 0 -- time_global() the step started
@@ -179,36 +180,64 @@ actions.spawn = {
 			return nil
 		end
 		local lv = db.actor:level_vertex_id()
+		local ids = {}
 		for _ = 1, n do
-			alife_create(sec, db.actor:position(), lv, db.actor:game_vertex_id())
+			local se = alife_create(sec, db.actor:position(), lv, db.actor:game_vertex_id())
+			ids[#ids + 1] = se and tostring(se.id) or "failed"
+			if se then
+				spawned[#spawned + 1] = se.id
+			end
 		end
-		status(string.format("spawned %d %s", n, sec))
+		status(string.format("spawned %d %s (ids %s, level vertex %s)", n, sec, table.concat(ids, " "), tostring(lv)))
 		return nil
 	end,
 }
 
--- pickup, radius: take every item lying that near (waits a moment for fresh spawns to come online)
+-- pickup, radius: take every item lying that near, and what the spawn steps made wherever it is (waits up to
+-- [coop_bot] pickup_wait_s for fresh spawns to come online)
 actions.pickup = {
 	start = function(a)
-		return { radius = tonumber(a[2]) or 5, at = time_global() + 2000 }
+		local ids = spawned
+		spawned = {}
+		return { radius = tonumber(a[2]) or 5, ids = ids, taken = 0, offline = 0,
+			until_at = time_global() + cfg_float("pickup_wait_s", 10) * 1000 }
 	end,
 	update = function(st)
-		if time_global() < st.at then
+		local waiting = false
+		for i, id in ipairs(st.ids) do
+			if id then
+				local obj = level.object_by_id(id)
+				if obj and not obj:parent() then
+					db.actor:take_item(obj)
+					st.taken = st.taken + 1
+					st.ids[i] = false
+				elseif obj then
+					st.ids[i] = false -- someone has it already
+				else
+					waiting = true
+				end
+			end
+		end
+		if waiting and time_global() < st.until_at then
 			return false
 		end
-		local n = 0
+		for _, id in ipairs(st.ids) do
+			if id then
+				st.offline = st.offline + 1
+			end
+		end
 		level.iterate_nearest(db.actor:position(), st.radius, function(obj)
 			if obj and IsItem(obj) and not obj:parent() then
 				db.actor:take_item(obj)
-				n = n + 1
+				st.taken = st.taken + 1
 			end
 			return false
 		end)
-		st.taken = n
 		return true
 	end,
 	finish = function(st)
-		return string.format("took %d", st.taken or 0)
+		return string.format("took %d%s", st.taken, st.offline > 0 and
+			string.format(", %d spawned never came online", st.offline) or "")
 	end,
 }
 
@@ -321,7 +350,10 @@ local function actor_on_first_update()
 	if f then
 		local n = tonumber(f:read("*l") or "")
 		f:close()
-		os.remove(resume)
+		f = io.open(resume, "w") -- emptied, not removed: the game's Lua has no os.remove
+		if f then
+			f:close()
+		end
 		if n and steps[n] and steps[n][1] == "travel" then
 			step = n
 			return next_step()

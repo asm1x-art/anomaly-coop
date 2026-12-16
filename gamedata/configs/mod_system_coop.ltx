@@ -570,6 +570,7 @@ status_file     = coop_bot_status.txt ; in $app_data_root$: one line per step fo
 loop            = true  ; after the last step the scenario starts again
 step_timeout_s  = 600   ; real s: a step that has not finished by then is given up
 teleport_speed  = 2.5   ; m/s of a walk leg the forward key does not move (stuck, no input)
+pickup_wait_s   = 10    ; real s: how long a pickup step waits for items of the spawn steps to come online
 mem_log_s       = 60    ; real s between "lua memory" lines in the status file
 
 ; walks around its place, spawns medkits, picks them up, saves
