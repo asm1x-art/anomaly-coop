@@ -7,6 +7,7 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 	{
 	case WM_SYSKEYDOWN:
 		{
+			result = 0; // handled: WndProc returns result, it was never set
 			return true;
 		}
 	case WM_ACTIVATE:

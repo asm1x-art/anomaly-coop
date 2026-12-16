@@ -770,19 +770,20 @@ public:
 
 	virtual void Status(TStatus& S)
 	{
-		tokens = vid_quality_token;
-
-		if (tokens == nullptr)
+		// the list must exist before tokens is taken (was: tokens stayed null after creating it);
+		// walk a local pointer so the member keeps pointing at the list start for the base class
+		if (vid_quality_token == nullptr)
 			Engine.External.CreateRendererList();
 
-		while (tokens->name)
+		tokens = vid_quality_token;
+
+		for (const xr_token* tok = tokens; tok && tok->name; tok++)
 		{
-			if (tokens->id == (int)(*value))
+			if (tok->id == (int)(*value))
 			{
-				xr_strcpy(S, tokens->name);
+				xr_strcpy(S, tok->name);
 				return;
 			}
-			tokens++;
 		}
 		xr_strcpy(S, "?");
 		return;

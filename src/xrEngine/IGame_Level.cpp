@@ -102,7 +102,7 @@ bool IGame_Level::Load(u32 dwNum)
 	IReader& fs = *LL_Stream;
 
 	// Header
-	hdrLEVEL H;
+	hdrLEVEL H = {}; // a level without the header chunk fails the version check instead of comparing garbage
 	fs.r_chunk_safe(fsL_HEADER, &H, sizeof(H));
 	R_ASSERT2(XRCL_PRODUCTION_VERSION == H.XRLC_version, "Incompatible level version.");
 

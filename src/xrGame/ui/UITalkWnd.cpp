@@ -55,7 +55,7 @@ void CUITalkWnd::InitTalkWnd()
 void CUITalkWnd::InitTalkDialog()
 {
 	m_pActor = Actor();
-	if (m_pActor && !m_pActor->IsTalking()) return;
+	if (!m_pActor || !m_pActor->IsTalking()) return; // no actor (loading, dead): nothing to talk with
 
 	m_pOurInvOwner = smart_cast<CInventoryOwner*>(m_pActor);
 	m_pOthersInvOwner = m_pActor->GetTalkPartner();

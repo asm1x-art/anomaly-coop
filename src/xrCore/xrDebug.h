@@ -2,6 +2,14 @@
 #define xrDebugH
 #pragma once
 
+// Failed asserts and fatal errors end the process (the error box has only OK -> TerminateProcess);
+// tell the clang static analyzer so it does not report paths that continue after them.
+#ifdef __clang_analyzer__
+#define XR_ANALYZER_NORETURN __attribute__((analyzer_noreturn))
+#else
+#define XR_ANALYZER_NORETURN
+#endif
+
 typedef void crashhandler(void);
 typedef void on_dialog(bool before);
 
@@ -50,13 +58,13 @@ public:
 		gather_info(expression, description, argument0, argument1, file, line, function, assertion_info, count);
 	}
 
-	void fail(const char* e1, const char* file, int line, const char* function, bool& ignore_always);
-	void fail(const char* e1, const std::string& e2, const char* file, int line, const char* function,
+	XR_ANALYZER_NORETURN void fail(const char* e1, const char* file, int line, const char* function, bool& ignore_always);
+	XR_ANALYZER_NORETURN void fail(const char* e1, const std::string& e2, const char* file, int line, const char* function,
 	          bool& ignore_always);
-	void fail(const char* e1, const char* e2, const char* file, int line, const char* function, bool& ignore_always);
-	void fail(const char* e1, const char* e2, const char* e3, const char* file, int line, const char* function,
+	XR_ANALYZER_NORETURN void fail(const char* e1, const char* e2, const char* file, int line, const char* function, bool& ignore_always);
+	XR_ANALYZER_NORETURN void fail(const char* e1, const char* e2, const char* e3, const char* file, int line, const char* function,
 	          bool& ignore_always);
-	void fail(const char* e1, const char* e2, const char* e3, const char* e4, const char* file, int line,
+	XR_ANALYZER_NORETURN void fail(const char* e1, const char* e2, const char* e3, const char* e4, const char* file, int line,
 	          const char* function, bool& ignore_always);
 	//AVO: print, dont crash
 	void soft_fail(LPCSTR e1, LPCSTR file, int line, LPCSTR function);
@@ -66,13 +74,13 @@ public:
 	void soft_fail(LPCSTR e1, LPCSTR e2, LPCSTR e3, LPCSTR e4, LPCSTR file, int line, LPCSTR function);
 	void soft_fail(LPCSTR e1, LPCSTR e2, LPCSTR e3, LPCSTR e4, LPCSTR e5, LPCSTR file, int line, LPCSTR function);
 	//-AVO
-	void error(long code, const char* e1, const char* file, int line, const char* function, bool& ignore_always);
-	void error(long code, const char* e1, const char* e2, const char* file, int line, const char* function,
+	XR_ANALYZER_NORETURN void error(long code, const char* e1, const char* file, int line, const char* function, bool& ignore_always);
+	XR_ANALYZER_NORETURN void error(long code, const char* e1, const char* e2, const char* file, int line, const char* function,
 	           bool& ignore_always);
-	void _cdecl fatal(const char* file, int line, const char* function, const char* F, ...);
-	void backend(const char* reason, const char* expression, const char* argument0, const char* argument1,
+	XR_ANALYZER_NORETURN void _cdecl fatal(const char* file, int line, const char* function, const char* F, ...);
+	XR_ANALYZER_NORETURN void backend(const char* reason, const char* expression, const char* argument0, const char* argument1,
 	             const char* file, int line, const char* function, bool& ignore_always);
-	void do_exit(const std::string& message);
+	XR_ANALYZER_NORETURN void do_exit(const std::string& message);
 };
 
 // warning

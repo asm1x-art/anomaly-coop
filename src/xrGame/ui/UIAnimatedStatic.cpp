@@ -60,7 +60,7 @@ void CUIAnimatedStatic::Update()
 	}
 
 	// Теперь вычисляем кадры в зависимости от времени
-	u32 curFrame = m_uTimeElapsed / oneFrameDuration;
+	u32 curFrame = oneFrameDuration ? m_uTimeElapsed / oneFrameDuration : 0; // 0 until frame count and duration are set
 
 	if (curFrame != m_uCurFrame)
 	{

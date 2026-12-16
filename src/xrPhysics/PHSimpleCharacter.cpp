@@ -57,7 +57,7 @@ bool test_sides(const Fvector& center, const Fvector& side_dir, const Fvector& f
 	                      inl_ph_world().ObjectSpace().GetStaticVerts());
 	Fvector* verts = inl_ph_world().ObjectSpace().GetStaticVerts();
 	{
-		float dist = cast_fv(tri.norm).dotproduct(center) - tri.dist;
+		float dist = cast_fv(tri.norm).dotproduct(center) - tri.pos; // tri.dist is never set by CalculateInitTriangle
 		//if(dist<0.f)return false;
 		//////////////////////////////////////////////tri norm
 		float fvn = cast_fv(tri.norm).dotproduct(fv_dir);

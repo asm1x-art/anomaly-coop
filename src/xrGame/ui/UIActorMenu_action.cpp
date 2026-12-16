@@ -375,7 +375,7 @@ bool CUIActorMenu::OnItemFocusLost(CUICellItem* itm)
 	::luabind::functor<bool> funct1;
 	if (ai().script_engine().functor("actor_menu_inventory.CUIActorMenu_OnItemFocusLost", funct1))
 	{
-		PIItem _iitem = (PIItem)itm->m_pData;
+		PIItem _iitem = itm ? (PIItem)itm->m_pData : NULL; // itm is null when the focused window is not a cell
 
 		CGameObject* GO = _iitem ? smart_cast<CGameObject*>(_iitem) : NULL;
 		if (GO)
@@ -396,6 +396,8 @@ bool CUIActorMenu::OnItemFocusedUpdate(CUICellItem* itm)
 		}
 	}
 	VERIFY(m_ItemInfo);
+	if (!itm) // the focused window is not a cell item (smart_cast in CUIDragDropListEx gave null)
+		return true;
 	if (Device.dwTimeGlobal < itm->FocusReceiveTime() + m_ItemInfo->delay)
 	{
 		return true; //false
