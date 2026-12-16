@@ -59,9 +59,13 @@ static BOOL bException = FALSE;
 
 #ifdef NO_BUG_TRAP //DEBUG
 # define USE_OWN_ERROR_MESSAGE_WINDOW
-#else
-# define USE_OWN_MINI_DUMP
 #endif //-NO_BUG_TRAP //DEBUG
+// co-op: a mini dump on every fatal error (with NO_BUG_TRAP none was written); the co-op client sends it to the
+// server on its next connection (src/xrGame/coop/coop_logs.cpp), coop-server/src/crashdump.js reads it
+#define USE_OWN_MINI_DUMP
+void save_mini_dump(_EXCEPTION_POINTERS* pExceptionInfo, LPCSTR reason);
+// the "exception" code of a mini dump written for R_ASSERT/FATAL/... (no real exception): coop-server knows it
+static const DWORD FATAL_ERROR_CODE = 0xE0000F01;
 
 XRCORE_API xrDebug Debug;
 
@@ -287,6 +291,15 @@ void xrDebug::backend(const char* expression, const char* description, const cha
 		handler();
 
 	FlushLog();
+
+	// no exception here: the dump gets this function's own context, under a code of ours
+	CONTEXT context;
+	RtlCaptureContext(&context);
+	EXCEPTION_RECORD record = {};
+	record.ExceptionCode = FATAL_ERROR_CODE;
+	record.ExceptionAddress = (PVOID)context.Rip;
+	EXCEPTION_POINTERS pointers = {&record, &context};
+	save_mini_dump(&pointers, assertion_info);
 
     if (IsDebuggerPresent())
         DebugBreak();
@@ -673,8 +686,29 @@ typedef BOOL (WINAPI* MINIDUMPWRITEDUMP)(HANDLE hProcess, DWORD dwPid, HANDLE hF
     CONST PMINIDUMP_CALLBACK_INFORMATION CallbackParam
     );
 
-void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
+// What the server needs besides the dump (coop-server/src/crashdump.js reads it): the build, when (local time, as the
+// kept logs are named: xrCore/log.cpp), why. In a static buffer: this runs in the crash handler.
+static LPCSTR crash_comment(LPCSTR reason)
 {
+    static char comment[4096];
+    string64 build = "dev";
+    if (LPCSTR p = strstr(Core.Params, "-coop_build "))
+        sscanf(p + xr_strlen("-coop_build "), "%63[0-9a-fA-F]", build);
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    xr_sprintf(comment, "build=%s\ntime=%04u-%02u-%02u_%02u-%02u-%02u\nreason=%s", build, t.wYear, t.wMonth, t.wDay,
+               t.wHour, t.wMinute, t.wSecond, reason ? reason : "");
+    return comment;
+}
+
+void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo, LPCSTR reason)
+{
+    // one per run: an error inside the error handling would write a second, about the handler
+    static bool written = false;
+    if (written)
+        return;
+    written = true;
+
     // Wine's MiniDumpWriteDump (9.0) never returns: the game hung in the crash handler instead of ending
     if (GetProcAddress(GetModuleHandle("ntdll.dll"), "wine_get_version"))
     {
@@ -717,9 +751,7 @@ void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
 
             timestamp (t_stemp);
             xr_strcpy ( szDumpPath, Core.ApplicationName);
-            xr_strcat ( szDumpPath, "_" );
-            xr_strcat ( szDumpPath, Core.UserName );
-            xr_strcat ( szDumpPath, "_" );
+            xr_strcat ( szDumpPath, "_" ); // co-op: not the Windows user's name, the dump goes to the server
             xr_strcat ( szDumpPath, t_stemp );
             xr_strcat ( szDumpPath, ".mdmp" );
 
@@ -752,10 +784,14 @@ void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
                 ExInfo.ExceptionPointers = pExceptionInfo;
                 ExInfo.ClientPointers = NULL;
 
-                // write the dump
-                MINIDUMP_TYPE dump_flags = MINIDUMP_TYPE(MiniDumpNormal | MiniDumpFilterMemory | MiniDumpScanMemory );
+                // write the dump: the stacks only, module paths without the user's folders (it goes to the server)
+                MINIDUMP_TYPE dump_flags = MINIDUMP_TYPE(MiniDumpNormal | MiniDumpFilterMemory | MiniDumpScanMemory |
+                                                         MiniDumpFilterModulePaths);
+                LPCSTR comment = crash_comment(reason);
+                MINIDUMP_USER_STREAM stream = {CommentStreamA, ULONG(xr_strlen(comment) + 1), (PVOID)comment};
+                MINIDUMP_USER_STREAM_INFORMATION streams = {1, &stream};
 
-                BOOL bOK = pDump( GetCurrentProcess(), GetCurrentProcessId(), hFile, dump_flags, &ExInfo, NULL, NULL );
+                BOOL bOK = pDump( GetCurrentProcess(), GetCurrentProcessId(), hFile, dump_flags, &ExInfo, &streams, NULL );
                 if (bOK)
                 {
                     xr_sprintf( szScratch, "Saved dump file to '%s'", szDumpPath );
@@ -783,6 +819,11 @@ void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
     else
     {
         szResult = "DBGHELP.DLL not found";
+    }
+    if (szResult && shared_str_initialized)
+    {
+        Msg("%s", szResult);
+        FlushLog();
     }
 }
 #endif //-USE_OWN_MINI_DUMP
@@ -875,7 +916,7 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 	FlushLog();
 
 # ifdef USE_OWN_MINI_DUMP
-	save_mini_dump(pExceptionInfo);
+	save_mini_dump(pExceptionInfo, nullptr);
 # endif // USE_OWN_MINI_DUMP
 
     if (IsDebuggerPresent())
@@ -945,7 +986,7 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 
 #ifndef USE_OWN_ERROR_MESSAGE_WINDOW
 # ifdef USE_OWN_MINI_DUMP
-    save_mini_dump (pExceptionInfo);
+    save_mini_dump (pExceptionInfo, nullptr);
 # endif // USE_OWN_MINI_DUMP
 #else // USE_OWN_ERROR_MESSAGE_WINDOW
     if (!error_after_dialog)

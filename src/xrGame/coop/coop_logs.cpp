@@ -131,9 +131,28 @@ namespace coop
 			*ext = 0;
 		xr_sprintf(mask, "%s_*.log", stem);
 		xr_vector<xr_string> files = find(mask);
-		for (const xr_string& dump : find("*.mdmp"))
-			files.push_back(dump);
 		logs_dir(dir);
+		// crash dumps (xrCore/xrDebugNew.cpp save_mini_dump): mod_system_coop.ltx [coop_crash_reports] can keep them
+		// home, and one too big stays
+		static LPCSTR SECTION = "coop_crash_reports";
+		const bool send_dumps = READ_IF_EXISTS(pSettings, r_bool, SECTION, "send_dumps", true);
+		const u32 max_dump_kb = READ_IF_EXISTS(pSettings, r_u32, SECTION, "max_dump_kb", 16384);
+		for (const xr_string& dump : find("*.mdmp"))
+		{
+			string_path path;
+			xr_sprintf(path, "%s%s", dir, dump.c_str());
+			WIN32_FILE_ATTRIBUTE_DATA attr;
+			const u64 size = GetFileAttributesExA(path, GetFileExInfoStandard, &attr)
+				? (u64(attr.nFileSizeHigh) << 32) | attr.nFileSizeLow
+				: 0;
+			if (!send_dumps || size > u64(max_dump_kb) * 1024)
+			{
+				if (debug_mode)
+					Msg("[coop] crash dump %s not sent: %s", dump.c_str(), send_dumps ? "too big" : "send_dumps is off");
+				continue;
+			}
+			files.push_back(dump);
+		}
 		u32 queued = 0;
 		for (const xr_string& name : files)
 		{

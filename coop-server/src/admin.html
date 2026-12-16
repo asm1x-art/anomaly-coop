@@ -73,6 +73,7 @@
   ul.saves .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   ul.saves li.crash { align-items: flex-start; }
   ul.saves li.crash q { color: var(--muted); }
+  ul.saves li.crash pre { margin: 4px 0 0; font-size: 12px; white-space: pre-wrap; color: var(--muted); }
   ul.saves a { color: var(--accent); }
   ul.saves .when { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   ul.saves button { padding: 4px 10px; font-size: 13px; }
@@ -133,6 +134,12 @@
       <label><input type="radio" name="crash-kind" value="bug"> баги</label>
     </div>
     <ul class="saves" id="crashes"></ul>
+  </section>
+
+  <section>
+    <h2>Вылеты по группам</h2>
+    <p class="note">Дампы вылетов (от игр и от лаунчеров), разобранные по стеку: одинаковые вылеты — одна строка. Имена функций, файлы и строки — когда на сервере есть символы этой сборки (<code>node tools/symbols.js add</code>); без них — модуль и смещение. «?» — кадр найден поиском по стеку, а не точной раскруткой.</p>
+    <ul class="saves" id="crash-groups"></ul>
   </section>
 
   <section>
@@ -525,6 +532,56 @@
       list.append(li);
     }
   }
+  async function renderCrashGroups() {
+    const groups = await api('GET', '/api/crash-groups');
+    const list = $('crash-groups');
+    list.replaceChildren();
+    if (!groups.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'Дампов вылетов нет';
+      list.append(li);
+    }
+    const when = (t) => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const hex = (n) => n.toString(16);
+    for (const g of groups) {
+      const li = document.createElement('li');
+      li.className = 'crash';
+      const what = document.createElement('span');
+      what.className = 'what';
+      const head = document.createElement('b');
+      head.textContent = `${g.count}× ${g.title}`;
+      what.append(head, document.createElement('br'),
+        `${g.players.join(', ')} · сборки: ${g.builds.map((b) => b.slice(0, 8)).join(', ') || '?'} · с ${when(g.first)}`);
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'стек и дампы';
+      const stack = document.createElement('pre');
+      stack.textContent = [g.reason?.trim(), ...g.frames.map((f) => `${f.module ?? '?'}${f.function ? '!' + f.function : f.rva !== null ? '+0x' + hex(f.rva) : ' ' + f.address}`
+        + `${f.file ? ` (${f.file}${f.line ? ':' + f.line : ''})` : ''}${f.how === 'scan' ? ' ?' : ''}`)].filter(Boolean).join('\n');
+      details.append(summary, stack);
+      g.crashes.forEach((c, i) => {
+        const link = (text, href) => {
+          const a = document.createElement('a');
+          a.href = href;
+          a.textContent = text;
+          return a;
+        };
+        const player = encodeURIComponent(c.player);
+        const dump = c.source === 'game'
+          ? link(c.file, `/api/log?player=${player}&file=${encodeURIComponent(c.file)}`)
+          : link(c.file, `/api/crash-file?player=${player}&id=${encodeURIComponent(c.file.split('/')[0])}&file=${encodeURIComponent(c.file.split('/')[1])}`);
+        details.append(i ? document.createElement('br') : '', `${when(c.time)} ${c.player}: `, dump);
+        if (c.log) details.append(' · ', link(c.log, `/api/log?player=${player}&file=${encodeURIComponent(c.log)}`));
+      });
+      what.append(details);
+      const last = document.createElement('span');
+      last.className = 'when';
+      last.textContent = when(g.last);
+      li.append(what, last);
+      list.append(li);
+    }
+  }
   async function rollbackTo(save) {
     if (!confirm(`Вернуть мир и персонажей к сохранению №${save.revision}? Игроки в игре загрузят его заново.`)) return;
     try {
@@ -639,7 +696,8 @@
   setInterval(refresh, 5000);
   renderLogs().catch(() => {});
   renderCrashes().catch(() => {});
-  setInterval(() => { renderLogs().catch(() => {}); renderCrashes().catch(() => {}); }, 30000);
+  renderCrashGroups().catch(() => {});
+  setInterval(() => { renderLogs().catch(() => {}); renderCrashes().catch(() => {}); renderCrashGroups().catch(() => {}); }, 30000);
 </script>
 </body>
 </html>

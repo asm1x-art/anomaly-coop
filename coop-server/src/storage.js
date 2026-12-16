@@ -21,6 +21,8 @@ import { normalizeSettings } from './settings.js';
 //                            report.json { player, time, code, meaning, comment, build_id, release, launcher, files,
 //                            skipped, received, from } and the files unpacked; the last MAX_CRASHES per player, a
 //                            reset keeps them
+//   symbols/<exe|pdb name>/<key>/  the game builds' exes, PDBs and linker maps, for reading crash dumps (symbols.js,
+//                            filled by tools/symbols.js add at every release); a reset keeps them
 //   progress/<hex name>.bin  a player's own progress (tasks, story, rank...) as the client sent it; saves keep a
 //                            copy of the folder (saves/<revision>/progress/), a rollback brings it back
 //   settings.json           world settings and allowed factions (settings.js), set on the admin page
@@ -48,6 +50,9 @@ export const WORLD_FILES = ['world.scop', 'world.scoc'];
 export const MAX_LOGS = 50; // per player
 export const MAX_CRASHES = 30; // crash reports per player
 export const MAX_TAKEN = 2000; // where a character took its things from, per character
+
+// a file name a player sent, as it is kept: no folders, nothing but letters, digits, '.', '-', '_'
+export const safeFileName = (file) => String(file).replace(/^.*[\\/]/, '').replace(/[^\w.-]/g, '_').slice(0, 120) || 'unnamed';
 
 // 2: 32-bit object ids (protocol 28): saves, the journal, things and leases of format 1 (16-bit ids) don't fit
 export const DATA_FORMAT = 2;
@@ -109,7 +114,7 @@ export function openStorage(dir, log = console.log) {
     }
   });
   // a file name from a client: no paths, nothing odd
-  const safeName = (file) => String(file).replace(/^.*[\\/]/, '').replace(/[^\w.-]/g, '_').slice(0, 120) || 'unnamed';
+  const safeName = safeFileName;
   const progressFile = (name) => path.join('progress', Buffer.from(name, 'utf8').toString('hex') + '.bin');
   const copyProgress = (from, to) => {
     fs.rmSync(file(to), { recursive: true, force: true });

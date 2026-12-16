@@ -79,6 +79,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - OpenAL without a sound card ends the game ("Can't create sound device"): set `ALSOFT_DRIVERS=null` (or `-nosound`). The default `snd_cache_size` is 512 MB of RAM: bots use 8.
 - A fatal error early at start used to hang: the crash handler's Lua stack made the AI space via `ai()` and failed again; now skipped until the script engine exists. Under Wine `MiniDumpWriteDump` never returns: no mini dump there.
 - Crash addresses from the Linux build: `_build/linux/bin/AnomalyDX11.exe.map` (lld `/map`) + `WINEDEBUG=+seh` (`dispatch_exception ... addr=`).
+- A new worktree under /srv/cf needs its own casefold flag: `sudo mkdir <dir> && sudo chown dev: <dir> && sudo chattr +F <dir>` before `git worktree add` (only an empty dir takes +F); without it ninja stops on `xImage.cpp ... missing`.
+- With `NO_BUG_TRAP` (build_config_defines.h) `USE_OWN_MINI_DUMP` was never defined, so the game wrote no mini dumps at all; now always on (xrDebugNew.cpp), R_ASSERT/FATAL dump their own `RtlCaptureContext` under code `0xE0000F01`. Crash dumps: `coop-server/tools/crashes.js`, symbols per build `tools/symbols.js add`.
 
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
@@ -94,6 +96,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Server without the game: `coop-server/bench/netsim.js` simulates games in the engine's byte layouts; `npm run bench:net [-- --old|--busy|--crowd]` measures what each game receives.
 - coop-server tests: an assert failing with a socket open hangs `node --test` (server.close waits for it): close every client in `finally`. Loopback TCP takes ~10 MB in kernel buffers before Node's `writableLength` grows: backlog tests need that much.
 - On the dev server `grep` is ugrep with `--ignore-files`: big test files show as "binary file matches" or nothing; use `command grep -a`.
+- Server tests (`node --test`): destroy client sockets in `finally`, or a failed assert leaves one open and the run hangs instead of failing.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.

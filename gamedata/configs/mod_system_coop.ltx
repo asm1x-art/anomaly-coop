@@ -475,6 +475,13 @@ usage_warn_percent = 90  ; from this share of ids taken that line is a warning (
 [object_ids]
 limit = 65535
 
+; Co-op: crash dumps (src/xrGame/coop/coop_logs.cpp). On a fatal error the game writes a small mini dump into the
+; logs folder (the crashed thread's stacks, the build, the error text; no user names); the next connection sends it
+; to the co-op server with the logs, where coop-server/tools/crashes.js groups the crashes.
+[coop_crash_reports]
+send_dumps  = true  ; false: dumps stay on this PC (the logs still go)
+max_dump_kb = 16384 ; a bigger dump is not sent
+
 ; Co-op: a group member's tasks come to the others as "Помочь с: ..." (coop_help.script)
 [coop_help]
 enabled = true

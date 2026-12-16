@@ -20,7 +20,7 @@ export const CONFIG_FILE = 'server.cfg';
 const DEFAULTS = {
   server: { port: 7777, admin_port: 8080, admin_password: '', data_dir: 'data', max_players: 4, builds_file: '',
     allow_dev: false, allow_tests: false, crash_max_mb: 64, news_keep: 50, news_types: DEFAULT_NEWS_TYPES.join(','),
-    language: 'rus', idle_timeout: 300 },
+    language: 'rus', idle_timeout: 300, log_max_mb: 32, symbolizer: 'llvm-symbolizer' },
   host: { game_dir: '', exe: 'bin\\AnomalyDX11.exe', args: '', autosave_minutes: 5, pause_when_empty: true },
   telegram: { token: '', admins: [] },
   net: { ...NET_DEFAULTS },
@@ -33,6 +33,7 @@ const LIMITS = {
   max_players: RULE_LIMITS.max_players,
   autosave_minutes: [0, 24 * 60], // 0: no autosaves
   crash_max_mb: [0, 1024], // 0: no crash reports from the launchers
+  log_max_mb: [0, 1024], // 0: no logs or crash dumps from the games
   news_keep: [0, 1000], // 0: no news journal
   idle_timeout: [0, 24 * 3600], // 0: silent connections are never dropped
   peer_other_level_ms: [0, 60000],
@@ -70,6 +71,8 @@ builds_file =          # builds.json лаунчера: пускать тольк
 allow_dev = 0          # с builds_file: пускать и сборки «dev» (без лаунчера): 1 — да, 0 — нет
 allow_tests = 0        # тестовый сервер: в админке тест-режимы и читы для себя (бессмертие, телепорт...): 1 — да, 0 — нет
 crash_max_mb = 64      # отчёты о вылетах и баги от лаунчеров (на порт админки, без пароля): размер одного, МБ; 0 — не принимать
+log_max_mb = 32        # логи и дампы вылетов, которые присылают сами игры: размер одного, МБ; 0 — не принимать
+symbolizer = llvm-symbolizer  # для стека вылетов с файлами и строками (apt install llvm); символы сборок — data/symbols
 news_keep = 50         # журнал важных новостей мира для лаунчеров (data/news.json): сколько последних хранить; 0 — не вести
 news_types = ${DEFAULT_NEWS_TYPES.join(',')}  # какие новости важные (присылает хост или мастер симуляции)
 language = rus         # язык мира: rus или eng; на нём хост пишет новости и ответы админам

@@ -176,6 +176,8 @@ export function startAdmin({ port = 8080, host = '0.0.0.0', password, coop, log 
           return reply(res, 200, coop.logs());
         case 'GET /api/crashes':
           return reply(res, 200, coop.crashes());
+        case 'GET /api/crash-groups': // the crash dumps read and grouped (crashes.js)
+          return reply(res, 200, coop.crashGroups ? await coop.crashGroups() : []);
         case 'GET /api/crash-file': {
           const file = url.searchParams.get('file') ?? '';
           const data = coop.crashFile(url.searchParams.get('player') ?? '', url.searchParams.get('id') ?? '', file);
