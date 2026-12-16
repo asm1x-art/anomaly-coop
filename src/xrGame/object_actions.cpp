@@ -826,7 +826,7 @@ void CObjectActionQueueWait::finalize()
 	//VERIFY						(object().inventory().ActiveItem());
 	//VERIFY						(object().inventory().ActiveItem()->object().ID() == m_item->object().ID());
 
-	if ((object().inventory().ActiveItem() == m_magazined) && !completed())
+	if (m_magazined && (object().inventory().ActiveItem() == m_magazined) && !completed()) // both null: was a call on null
 		m_magazined->StopedAfterQueueFired(false);
 }
 

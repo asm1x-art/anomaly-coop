@@ -304,7 +304,8 @@ void CRender::LoadVisuals(IReader* fs)
 
 	while ((chunk = fs->open_chunk(index)) != 0)
 	{
-		chunk->r_chunk_safe(OGF_HEADER, &H, sizeof(H));
+		if (!chunk->r_chunk_safe(OGF_HEADER, &H, sizeof(H))) // H.type would be stale or garbage
+			Debug.fatal(DEBUG_INFO, "Level visual #%u has no OGF header (broken level.geom/level)", index);
 		V = Models->Instance_Create(H.type);
 		V->Load(0, chunk, 0);
 		Visuals.push_back(V);

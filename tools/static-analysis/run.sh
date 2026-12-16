@@ -22,5 +22,5 @@ for x in d:
 PY
 export ROOT P OUT TIDY
 export C=$(tr -d '\n' < "$ROOT/tools/static-analysis/checks.txt")
-xargs -a "$OUT/$P.files" -d '\n' -P"$JOBS" -I{} sh -c 'o="$OUT/$P/$(echo "{}" | md5sum | cut -c1-12).log"; [ -s "$o.done" ] && exit 0; nice "$TIDY" -p "$ROOT/_build/sa" --checks="$C" --header-filter="$ROOT/src/(xr|Layers).*" --exclude-header-filter=".*3rd party.*" --quiet "{}" > "$o" 2>&1; echo "{}" > "$o.done"'
+xargs -a "$OUT/$P.files" -d '\n' -P"$JOBS" -I{} sh -c 'o="$OUT/$P/$(echo "{}" | md5sum | cut -c1-12).log"; [ -s "$o.done" ] && exit 0; nice "$TIDY" -p "$ROOT/_build/sa" --checks="$C" --header-filter="${SA_HF:-$ROOT/src/(xr|Layers).*}" --exclude-header-filter="${SA_XHF:-.*3rd party.*}" --quiet "{}" > "$o" 2>&1; echo "{}" > "$o.done"'
 echo "done: $P ($(wc -l < "$OUT/$P.files") files)"

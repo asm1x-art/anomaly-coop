@@ -204,8 +204,12 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 
 	if (graph().actor()->m_holderID != 0xffff)
 	{
-		holder = objects().object(graph().actor()->m_holderID);
+		// a holder id without an object (vehicle released while the actor was in it): release builds got null here
+		holder = objects().object(graph().actor()->m_holderID, true);
+	}
 
+	if (holder)
+	{
 		holder_safe_graph_vertex_id = holder->m_tGraphID;
 		holder_safe_level_vertex_id = holder->m_tNodeID;
 		holder_safe_position = holder->o_Position;
@@ -232,9 +236,8 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	graph().actor()->o_Angle = safe_angles;
 	graph().actor()->o_torso = safe_torso;
 
-	if (graph().actor()->m_holderID != 0xffff)
+	if (holder)
 	{
-		VERIFY(holder);
 		holder->m_tGraphID = holder_safe_graph_vertex_id;
 		holder->m_tNodeID = holder_safe_level_vertex_id;
 		holder->o_Position = holder_safe_position;
@@ -301,7 +304,8 @@ void CALifeUpdateManager::load(LPCSTR game_name, bool no_assert, bool new_only)
 	Msg									("* Loading alife simulator is successfully completed (%7.3f Mb)",float(Memory.mem_usage() - memory_usage)/1048576.0);
 #endif
 	//	g_pGamePersistent->LoadTitle		("st_server_connecting");
-	g_pGamePersistent->LoadTitle(true, g_pGameLevel->name());
+	if (g_pGameLevel) // checked a few lines above too
+		g_pGamePersistent->LoadTitle(true, g_pGameLevel->name());
 }
 
 void CALifeUpdateManager::reload(LPCSTR section)
