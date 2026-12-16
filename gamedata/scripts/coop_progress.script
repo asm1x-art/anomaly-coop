@@ -25,29 +25,39 @@ local SLOTS = 13
 local pending_equipment = nil -- taken with our progress, put on once the actor is there
 
 local function equipment()
-	local slots, belt = {}, {}
+	local slots, belt, sections = {}, {}, {}
 	for slot = 1, SLOTS do
 		local item = db.actor:item_in_slot(slot)
 		if item then
 			slots[slot] = item:id()
+			sections[item:id()] = item:section()
 		end
 	end
 	db.actor:iterate_belt(function(owner, item)
 		belt[#belt + 1] = item:id()
+		sections[item:id()] = item:section()
 	end, db.actor)
-	return { slots = slots, belt = belt }
+	return { slots = slots, belt = belt, sections = sections }
 end
 
-local function our_item(id)
+-- sections: what the id was when we wore it. After a death the world goes back to an older save and an id may be
+-- another thing now (a bolt put into the pistol slot: CInventory::Update read its HUD part, null, and the game crashed)
+local function our_item(id, sections)
 	local item = id and level.object_by_id(id)
 	local parent = item and item:parent()
-	return parent and parent:id() == AC_ID and item
+	if not (parent and parent:id() == AC_ID) then
+		return nil
+	end
+	if sections and sections[id] and item:section() ~= sections[id] then
+		return nil
+	end
+	return item
 end
 
 local function put_on(eq)
 	local count = 0
 	for slot, id in pairs(eq.slots or {}) do
-		local item = our_item(id)
+		local item = our_item(id, eq.sections)
 		local worn = db.actor:item_in_slot(slot)
 		if item and not (worn and worn:id() == id) then -- game objects have no ==: by id
 			db.actor:move_to_slot(item, slot)
@@ -55,7 +65,7 @@ local function put_on(eq)
 		end
 	end
 	for _, id in ipairs(eq.belt or {}) do
-		local item = our_item(id)
+		local item = our_item(id, eq.sections)
 		if item and not db.actor:is_on_belt(item) then
 			db.actor:move_to_belt(item)
 			count = count + 1

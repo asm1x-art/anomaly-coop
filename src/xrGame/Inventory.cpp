@@ -882,7 +882,9 @@ void CInventory::Update()
 				funct(m_iActiveSlot, obj, prev_slot, prev_obj);
 			}
 		}
-		else if ((GetNextActiveSlot() != NO_ACTIVE_SLOT) && ActiveItem() && ActiveItem()->cast_hud_item()->IsHidden())
+		// cast_hud_item: a thing without a HUD part in the active slot (a script's move_to_slot) crashed here
+		else if ((GetNextActiveSlot() != NO_ACTIVE_SLOT) && ActiveItem() && ActiveItem()->cast_hud_item() &&
+		         ActiveItem()->cast_hud_item()->IsHidden())
 					ActiveItem()->ActivateItem();
 	}
 	UpdateDropTasks();
