@@ -40,6 +40,7 @@ void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
 	// count is used only for ammo boxes (ie wpn_pm = 3) will spawn 3 boxes, not 3 wpn_pm
 	// Usage: to create random weapon loadouts
 	LPCSTR loadout_section = "spawn_loadout";
+	string32 loadout_buf; // the next section's name: outlives the loop body, loadout_section points into it
 	u8 iItr = 1;
 	while (ini.section_exist(loadout_section))
 	{
@@ -137,8 +138,7 @@ void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
 		}
 
 		iItr++;
-		string32 buf;
-		loadout_section = strconcat(sizeof(buf), buf, "spawn_loadout", std::to_string(iItr).c_str());
+		loadout_section = strconcat(sizeof(loadout_buf), loadout_buf, "spawn_loadout", std::to_string(iItr).c_str());
 	}
 	//-Alundaio 
 
