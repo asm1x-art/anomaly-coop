@@ -117,6 +117,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - coop-server tests: an assert failing with a socket open hangs `node --test` (server.close waits for it): close every client in `finally`. Loopback TCP takes ~10 MB in kernel buffers before Node's `writableLength` grows: backlog tests need that much.
 - On the dev server `grep` is ugrep with `--ignore-files`: big test files show as "binary file matches" or nothing; use `command grep -a`.
 - Server tests (`node --test`): destroy client sockets in `finally`, or a failed assert leaves one open and the run hangs instead of failing.
+- coop-server tests with made-up dates must fix every file time they depend on (`fs.utimesSync`): a file left at "now" sorted differently once the clock passed the made-up dates (crashes.test.js "crashes grouped").
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.

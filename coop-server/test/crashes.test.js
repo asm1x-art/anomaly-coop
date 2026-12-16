@@ -283,10 +283,14 @@ test('crashes grouped: an exception by its first frames in the game, a fatal err
   put('АРЕС', 'AnomalyDX11_b.mdmp', fatal(120, 'pSettings->section_exist(a)', 1797300100));
   put('АРЕС', 'AnomalyDX11_c.mdmp', fatal(300, 'other', 1797300200));
   put('АРЕС', 'AnomalyDX11_bad.mdmp', 'garbage');
+  // an unreadable dump counts by its file time: a fixed one among the made-up times (left at "now", it became the
+  // newest once the clock passed them, and the order changed)
+  const badAt = new Date(1797350000 * 1000);
+  fs.utimesSync(path.join(dataDir, 'logs', hexName('АРЕС'), 'AnomalyDX11_bad.mdmp'), badAt, badAt);
 
   const crashes = openCrashes(dataDir, symbols);
   let groups = await crashes.groups();
-  assert.deepEqual(groups.map((g) => g.count), [3, 1, 1, 2]); // the newest crash's group first; unreadable: mtime now
+  assert.deepEqual(groups.map((g) => g.count), [3, 1, 1, 2]); // the newest crash's group first; unreadable: its mtime
   // the access violation, unnamed (no symbols yet): by module+offset
   const av = groups[0];
   assert.match(av.title, /^access violation в AnomalyDX11\.exe\+0x1050$/);
