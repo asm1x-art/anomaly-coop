@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../../xrEngine/IGame_Persistent.h"
+#include <atomic>
 
 class occTri;
 
@@ -25,7 +26,9 @@ private:
 #endif
 
 	xrCriticalSection MT;
-	volatile u32 MT_frame_rendered;
+	// the frame whose occlusion raster is complete. Stored (release) after the raster is written, so a thread that
+	// loads (acquire) this frame's number may read the raster without the MT lock (MT_SYNC, r__mt_cull workers)
+	std::atomic<u32> MT_frame_rendered;
 
 	void Render_DB(CFrustum& base);
 public:
@@ -47,9 +50,22 @@ public:
 	{
 		if (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
 			return;
+		// the raster of this frame is ready: no lock (render pool threads test from here at the same time)
+		if (MT_frame_rendered.load(std::memory_order_acquire) == Device.dwFrame)
+			return;
 
 		MT_RENDER();
 	}
+
+	BOOL IsEnabled() const { return bEnabled; }
+
+	// The render pool's threads (r__mt_cull) mark themselves for the time of their task: visible() then draws its
+	// re-test delay from a random generator of the thread's own, not from the engine-wide ::Random
+	struct worker_scope
+	{
+		worker_scope();
+		~worker_scope();
+	};
 
 	BOOL visible(vis_data& vis);
 	BOOL visible(Fbox3& B);

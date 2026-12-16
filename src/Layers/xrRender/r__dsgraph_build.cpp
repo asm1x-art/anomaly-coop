@@ -8,6 +8,12 @@
 #include "flod.h"
 #include "particlegroup.h"
 #include "FTreeVisual.h"
+#include "../../xrCore/profiler.h"
+
+#if RENDER==R_R4
+#include <tbb/parallel_for.h>
+#include <tbb/blocked_range.h>
+#endif
 
 using namespace R_dsgraph;
 
@@ -1321,3 +1327,236 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 		break;
 	}
 }
+
+#if RENDER==R_R4
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// r__mt_cull: static geometry culling on the render pool (TBB) ////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// add_Geometry(sector root) with r__mt_cull 1. The sector's hierarchy is split into subtrees (the frontier, built on
+// this thread with the same tests add_Static makes), the subtrees are tested on the pool, each into its own list of
+// actions, and the lists are then carried out here in the frontier's order. The dsgraph gets the same inserts in the
+// same order as from add_Static: the picture does not change, only where the tests run.
+//
+// Threading rules (keep them when changing anything here, in add_Static/add_leafs_Static or in CHOM::visible):
+// 1. Pool tasks only READ shared state: CRender::phase, smap_skip_trees, val_pTransform, the frustum given (a copy of
+//    *View's address, View itself is not read), Device's camera, frame and fov, the console values (opt_static, the
+//    o_optimize_* tables, r_ssa*), the visuals' vis/flags/Type/children and HOM's matrices and raster. None of them
+//    changes while the tasks run: this thread waits in parallel_for, and the device's second thread (seqParallel: AI,
+//    Lua GC, details, the HOM raster) does not write the static hierarchy. The HOM raster of this frame is complete
+//    before the tasks start (HOM.MT_SYNC below; MT_frame_rendered is stored with release after the raster).
+// 2. A task writes only its own action list and, through CHOM::visible, vis.hom_frame/hom_tested of the visuals it
+//    tests. A level's static hierarchy is a tree and one sector frustum is culled at a time, so no visual is tested by
+//    two tasks at once. CHOM::visible takes its random delay from a generator of the thread's own in a task
+//    (CHOM::worker_scope), never from ::Random.
+// 3. Everything else runs here, in the single-threaded order, after the tasks: r_dsgraph_insert_static (vis.marker,
+//    shader choice, the maps, val_recorder/val_feedback), mapLOD, and whole skeletons and particle groups found in the
+//    static hierarchy (CalculateBones and the particle visuals are not thread-safe): those are not tested by the tasks
+//    at all but handed back (SERIAL_*) and go through add_Static/add_leafs_Static at their place.
+void CRender::mt_cull(const mt_cull_item& item, const CFrustum& view, xr_vector<mt_cull_action>& out,
+                      xr_vector<mt_cull_item>* expand)
+{
+	dxRender_Visual* pVisual = item.visual;
+	switch (pVisual->Type)
+	{
+	case MT_PARTICLE_GROUP:
+	case MT_SKELETON_ANIM:
+	case MT_SKELETON_RIGID:
+		{
+			mt_cull_action a = {item.leafs ? mt_cull_action::SERIAL_LEAFS : mt_cull_action::SERIAL_STATIC, pVisual,
+			                    item.planes, 0.f, 0.f};
+			out.push_back(a);
+		}
+		return;
+	}
+
+	Flags16& flags = pVisual->dcast_RenderVisual()->flags;
+	u32 planes = item.planes;
+	EFC_Visible VIS = fcvFully;
+	if (item.leafs)
+	{
+		// the tests of add_leafs_Static, in its order
+		if (!HOM.visible(pVisual->vis))
+			return;
+		if (phase != PHASE_NORMAL && !!flags.test(IRenderVisualFlags::eNoShadow))
+			return;
+		if (!!!flags.test(IRenderVisualFlags::eIgnoreOptimization) && !IsValuableToRender(pVisual, true, phase == 1, *val_pTransform))
+			return;
+	}
+	else
+	{
+		// the tests of add_Static, in its order
+		if (phase != PHASE_NORMAL && !!flags.test(IRenderVisualFlags::eNoShadow))
+			return;
+		if (!!!flags.test(IRenderVisualFlags::eIgnoreOptimization) && !IsValuableToRender(pVisual, true, phase == 1, *val_pTransform))
+			return;
+		vis_data& vis = pVisual->vis;
+		VIS = view.testSAABB(vis.sphere.P, vis.sphere.R, vis.box.data(), planes);
+		if (VIS == fcvNone)
+			return;
+		if (!HOM.visible(vis))
+			return;
+	}
+
+	switch (pVisual->Type)
+	{
+	case MT_HIERRARHY:
+		{
+			// add_Static: partly inside -> add_Static for the children, fully -> add_leafs_Static; add_leafs_Static: leafs
+			FHierrarhyVisual* pV = (FHierrarhyVisual*)pVisual;
+			const bool leafs = item.leafs || VIS != fcvPartial;
+			for (IRenderVisual* child : pV->children)
+			{
+				mt_cull_item c = {(dxRender_Visual*)child, planes, leafs};
+				if (expand)
+					expand->push_back(c);
+				else
+					mt_cull(c, view, out, nullptr);
+			}
+		}
+		return;
+	case MT_LOD:
+		{
+			VERIFY(!expand); // only hierarchies are split
+			FLOD* pV = (FLOD*)pVisual;
+			float D;
+			float ssa = CalcSSA(D, pV->vis.sphere.P, pV);
+			ssa *= pV->lod_factor;
+			if (ssa < r_ssaLOD_A)
+			{
+				if (ssa < r_ssaDISCARD) return;
+				mt_cull_action a = {mt_cull_action::LOD, pVisual, 0, D, ssa};
+				out.push_back(a);
+			}
+			if (ssa > r_ssaLOD_B || phase == PHASE_SMAP)
+			{
+				for (IRenderVisual* child : pV->children)
+				{
+					mt_cull_item c = {(dxRender_Visual*)child, 0, true};
+					mt_cull(c, view, out, nullptr);
+				}
+			}
+		}
+		return;
+	case MT_TREE_ST:
+	case MT_TREE_PM:
+		if (smap_skip_trees) // only while render_rain fills its map
+			return;
+		break;
+	}
+	mt_cull_action a = {mt_cull_action::INSERT, pVisual, 0, 0.f, 0.f};
+	out.push_back(a);
+}
+
+void CRender::mt_cull_replay(const xr_vector<mt_cull_action>& actions)
+{
+	for (const mt_cull_action& a : actions)
+	{
+		switch (a.type)
+		{
+		case mt_cull_action::INSERT:
+			r_dsgraph_insert_static(a.visual);
+			break;
+		case mt_cull_action::LOD:
+			{
+				mapLOD_Node* N = mapLOD.insertInAnyWay(a.dist);
+				N->val.ssa = a.ssa;
+				N->val.pVisual = a.visual;
+			}
+			break;
+		case mt_cull_action::SERIAL_STATIC:
+			add_Static(a.visual, a.planes); // View is still this sector frustum
+			break;
+		case mt_cull_action::SERIAL_LEAFS:
+			add_leafs_Static(a.visual);
+			break;
+		}
+	}
+}
+
+void CRender::add_Static_mt(dxRender_Visual* root, u32 planes)
+{
+	const CFrustum& view = *View;
+	const u32 target = u32(_max(ps_r__mt_cull_items, 8));
+
+	// the tasks read the HOM raster without its lock: it must be this frame's and complete (rule 1)
+	if (HOM.IsEnabled())
+		HOM.MT_SYNC();
+
+	// Split: replace hierarchies by their visible children, level by level, until there are enough subtrees. The
+	// hierarchies split here get add_Static's tests here; nothing else is tested yet.
+	mt_cull_frontier.clear();
+	mt_cull_item first = {root, planes, false};
+	mt_cull_frontier.push_back(first);
+	{
+		PROF_EVENT("r__mt_cull: split");
+		static xr_vector<mt_cull_action> no_actions; // hierarchies give no actions of their own
+		for (u32 level = 0; level < 8 && mt_cull_frontier.size() < target; ++level)
+		{
+			bool split = false;
+			mt_cull_next.clear();
+			for (const mt_cull_item& it : mt_cull_frontier)
+			{
+				if (it.visual->Type == MT_HIERRARHY)
+				{
+					mt_cull(it, view, no_actions, &mt_cull_next);
+					split = true;
+				}
+				else
+					mt_cull_next.push_back(it);
+			}
+			VERIFY(no_actions.empty());
+			mt_cull_frontier.swap(mt_cull_next);
+			if (!split)
+				break;
+		}
+	}
+
+	const u32 count = u32(mt_cull_frontier.size());
+	if (count < target / 4)
+	{
+		// too few subtrees to pay for the tasks: the single-threaded functions, in the same order
+		PROF_EVENT("r__mt_cull: few");
+		for (const mt_cull_item& it : mt_cull_frontier)
+		{
+			if (it.leafs)
+				add_leafs_Static(it.visual);
+			else
+				add_Static(it.visual, it.planes);
+		}
+		return;
+	}
+
+	if (mt_cull_out.size() < count)
+		mt_cull_out.resize(count);
+	if (ps_r__mt_cull == 2)
+	{
+		// test mode: the same split, lists and replay with the tasks run one after another here. A picture fault with
+		// 1 and not with 2 is a threading fault, with both a fault of the split/replay itself
+		PROF_EVENT("r__mt_cull: tasks here");
+		for (u32 i = 0; i < count; ++i)
+		{
+			mt_cull_out[i].clear();
+			mt_cull(mt_cull_frontier[i], view, mt_cull_out[i], nullptr);
+		}
+	}
+	else
+	{
+		PROF_EVENT("r__mt_cull: tasks"); // this thread's wait for the pool, its own share of the tasks included
+		tbb::parallel_for(tbb::blocked_range<u32>(0, count, 1), [&](const tbb::blocked_range<u32>& range)
+		{
+			PROF_EVENT("r__mt_cull: task");
+			CHOM::worker_scope hom_worker;
+			for (u32 i = range.begin(); i != range.end(); ++i)
+			{
+				mt_cull_out[i].clear();
+				mt_cull(mt_cull_frontier[i], view, mt_cull_out[i], nullptr);
+			}
+		});
+	}
+	{
+		PROF_EVENT("r__mt_cull: replay");
+		for (u32 i = 0; i < count; ++i)
+			mt_cull_replay(mt_cull_out[i]);
+	}
+}
+#endif // RENDER==R_R4

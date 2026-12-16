@@ -875,7 +875,14 @@ BOOL CRender::occ_visible(sPoly& P) { return HOM.visible(P); }
 BOOL CRender::occ_visible(Fbox& P) { return HOM.visible(P); }
 
 void CRender::add_Visual(IRenderVisual* V) { add_leafs_Dynamic((dxRender_Visual*)V); }
-void CRender::add_Geometry(IRenderVisual* V) { add_Static((dxRender_Visual*)V, View->getMask()); }
+void CRender::add_Geometry(IRenderVisual* V)
+{
+	PROF_EVENT(); // the static culling of one sector frustum, single-threaded or not: compare with r__mt_cull 0/1
+	if (ps_r__mt_cull)
+		add_Static_mt((dxRender_Visual*)V, View->getMask());
+	else
+		add_Static((dxRender_Visual*)V, View->getMask());
+}
 
 // demonized: add user defined rotation to wallmark
 void CRender::add_StaticWallmark(ref_shader& S, const Fvector& P, float s, CDB::TRI* T, Fvector* verts, float ttl, bool ignore_opt, bool random_rotation)

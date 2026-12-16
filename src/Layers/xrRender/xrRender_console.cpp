@@ -161,6 +161,8 @@ xr_token dlss_mode_token[] = {
 	{"off", 0}, {"dlaa", 1}, {"quality", 2}, {"balanced", 3}, {"performance", 4}, {"ultra_performance", 5}, {nullptr, 0}
 };
 float ps_r2_sun_cascade_min_fov = 60.0f;
+int ps_r__mt_cull = 0;
+int ps_r__mt_cull_items = 64;
 // R1
 float ps_r1_ssaLOD_A = 64.f;
 float ps_r1_ssaLOD_B = 48.f;
@@ -1426,6 +1428,9 @@ void xrRender_initconsole()
 	CMD3(CCC_Token, "r__dlss_mode", &ps_r__dlss_mode, dlss_mode_token); // NVIDIA DLSS: off/dlaa/quality/balanced/performance/ultra_performance; vid_restart
 	CMD4(CCC_Integer, "r__dlss_jitter_conf", &ps_r__dlss_jitter_conf, 0, 3); // test: the jitter's signs as DLSS is told them (0: as drawn, 1: -x, 2: -y, 3: both)
 	CMD4(CCC_Float, "r__dlss_reset_distance", &ps_r__dlss_reset_distance, 1.f, 100.f); // the camera moved farther in one frame (a teleport): DLSS forgets the frames before
+	// frame preparation on the render pool (TBB): off = the old single-threaded way, the picture is the same either way
+	CMD4(CCC_Integer, "r__mt_cull", &ps_r__mt_cull, 0, 2); // R4: static geometry culling (main view, sun cascades, light shadows) on the pool; 2: same code without the pool (test)
+	CMD4(CCC_Integer, "r__mt_cull_items", &ps_r__mt_cull_items, 8, 1024); // r__mt_cull: subtrees to split a sector into (fewer than a quarter: single-threaded)
 #if defined(USE_DX11)
 	CMD1(CCC_dlss_status, "r__dlss_status"); // ok, or why DLSS can't run (not_nvidia, unsupported, old_driver, no_dll, msaa, hdr10, ...)
 #endif
