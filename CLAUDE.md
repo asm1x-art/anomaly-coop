@@ -45,10 +45,12 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Never call `getFS():file_list_open_ex` on a recursive path (`$game_data$`, `$game_meshes$`, `$game_shaders$`, `$game_textures$`...): it rescans and drops all loose subfolders from the FS. `fs:exist` is safe.
 - An anomaly zone made by `alife_create` alone has no shape and crashes in `CCustomZone::CalcDistanceTo`. Give it a shape via `utils_stpk.get_anom_zone_data` / `set_anom_zone_data` (as `bind_anomaly_field.dyn_anomalies_spawn`), outside `coop.begin_shared`.
 - After a crash Anomaly writes `fatal_ctd_save_N` as the newest save: don't load it, load the last real save.
+- Render pool (TBB) tasks may only read shared state: `::Random` is one unsynchronised generator (HOM's re-test delay uses a per-thread one inside `CHOM::worker_scope`), `CalculateBones` and particle visuals stay on the main thread. Split coarsely (subtrees, chunks of hundreds): upstream dropped per-particle `parallel_for` for its overhead. Rules: comment above `CRender::mt_cull`.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
 - The repo and the xwin SDK must sit on a case-insensitive file system (ext4 casefold volume /srv/cf): sources include `PSAPI.h`, `StdAfx.h` etc.; xwin case symlinks collide on casefold, so splat with `--disable-symlinks --copy`.
+- A new worktree on /srv/cf: the volume's root belongs to root, so `sudo mkdir` + `sudo chown dev:dev`, then `chattr +F` on the still empty dir (casefold is set per directory and only on empty ones), then `git worktree add` into it.
 - clang typo correction turns MSVC-style dependent-base types (`const_reference` in xr_vector) into `std::is_reference`: build with `/clang:-fno-spell-checking`.
 - `or`/`and` used as method names (_flags): needs `/permissive` (no C++ operator names) for projects without ConformanceMode.
 - Release code requires `_CPPUNWIND` undefined (xrCore.h) but 3rd-party headers use try/throw: projects with ExceptionHandling=false build with `/EHsc /U_CPPUNWIND`.
