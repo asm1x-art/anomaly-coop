@@ -22,4 +22,4 @@ UIMap*, UIMapWnd*): nothing real reported in them.
 | ui/UIKickPlayer.cpp:175, UIMainIngameWnd.cpp:418 | suspicious-string-compare | intended | `if (stricmp(...))` "differs" tests. |
 | ui/UICheckButton.h:44, UIBtnHint.h:18 | virtual-near-miss | intended | `InitTexture2`, `Draw_` are separate helpers. |
 | ui/* 16× | parent-virtual-call | intended | UI classes calling a grandparent on purpose (skip the parent's handling); MSVC/X-Ray idiom. |
-| xrServerEntities/PropertiesListTypes.h:825 | string-constructor | bug in editor-only code, отложено: ветка engine-ids32 (xrServerEntities) | `return 0` as `xr_string` (null → std::string is UB) when a token value is unknown; only the level-editor property lists use it. |
+| xrServerEntities/PropertiesListTypes.h:825 | string-constructor | bug in editor-only code, **fixed in round 2** | `return 0` as `xr_string` (null → std::string is UB) when a token value is unknown; only the level-editor property lists use it. |
