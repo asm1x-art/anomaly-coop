@@ -38,7 +38,8 @@ namespace coop
 		M_CHARACTER = 21,       // both: stringZ level, u16 game vertex, u32 level vertex, vec3 position, float yaw, u32 money, float health
 		M_SETTINGS = 22,        // s->c: stringZ "key=value" lines, world settings and allowed factions (coop-server/src/settings.js)
 		M_ACTOR_ACTION = 23,    // c->s: u8 EActorAction, its data; relayed with the sender's id like M_ITEM_PARENT (coop_puppet.cpp)
-		M_NPC_STATES = 24,      // c->s: stringZ level, u16 count, NPC states; the level's authority, relayed the same way (coop_npc.cpp)
+		M_NPC_STATES = 24,      // c->s: the level's authority's NPCs: stringZ level, u16 snapshot, u8 part, u8 parts, u16 count,
+		                        // per NPC u32 id, u16 size, its state (coop_npc.cpp); the server keeps them, see M_NPC_REPL
 		M_COOP_HIT = 25,        // c->s: u8 kind, u32 target, SHit, a grudge or a fall; for the other games, relayed the same way (coop_combat.cpp)
 		// groups of players, kept by the server by character name (coop-server/src/server.js)
 		M_GROUP = 26,           // c->s: u8 EGroupAction, u32 peer id (invite, accept, decline) or stringZ name (kick)
@@ -107,6 +108,8 @@ namespace coop
 		                        // vertex, stringZ level. Going back to a save, the ones since come after its things
 		M_SAVE_CHOICE = 65,     // s->c: as M_SAVES, before M_WORLD_INFO: an exit save and another one to choose from
 		M_EXIT_THINGS_REQUEST = 66, // s->c, the host: u32 save id, stringZ name: the things that player's shadow holds
+		M_NPC_REPL = 68,        // s->c: a level's NPCs as the server passes them on (coop-server/src/replication.js): stringZ
+		                        // level, u16 count, per NPC u32 id, u8 kind (full, delta, same, gone), u8 seq, its data
 		M_EXIT_THINGS = 67,     // c->s, the host: u32 save id, u32 total, u32 offset, data (u16 count, u16 size and the
 		                        // state of each, as M_OBJECT_STATE)
 	};
@@ -121,7 +124,7 @@ namespace coop
 		eGroupStory, // the leader: the group shares its story or stops (coop_story.script)
 	};
 
-	const u16 PROTOCOL_VERSION = 28; // 28: 32-bit object ids
+	const u16 PROTOCOL_VERSION = 29; // 28: 32-bit object ids; 29: NPCs replicated by the server (M_NPC_REPL)
 
 	// How a peer's character looks and moves, for its puppet (coop_puppet.cpp)
 	struct SLook

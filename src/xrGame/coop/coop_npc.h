@@ -2,7 +2,7 @@
 
 // NPC puppets. On a level with several players one of them is its authority (coop_net.h, is_authority):
 // its NPCs think and fight, and its A-Life keeps online what is near any of the players. It streams what
-// its online stalkers and mutants do (M_NPC_STATES), their health, shots and flinches from hits. In the
+// its online stalkers and mutants do (M_NPC_STATES, M_NPC_REPL), their health, shots and flinches from hits. In the
 // other players' games the level's NPCs are its mirror from the moment the level loads: puppets with no
 // thinking of their own, standing until the stream moves, turns and animates them, their weapons showing
 // the authority's shots; ours it doesn't have online are hidden, and ones it has that we don't are
@@ -47,7 +47,7 @@ namespace coop
 	void play_npc_sound(NET_Packet& P);            // eNpcSound
 	void on_npc_weapon_state(const CWeapon& weapon, u32 state); // CWeapon::OnStateSwitch
 	void play_npc_weapon_state(NET_Packet& P);     // eNpcWeaponState
-	void on_npc_states(u32 sender, NET_Packet& P); // M_NPC_STATES
+	void on_npc_repl(NET_Packet& P); // M_NPC_REPL
 
 	void update_npc_sync(); // per frame
 	void clear_npc_sync();  // disconnect, level unload

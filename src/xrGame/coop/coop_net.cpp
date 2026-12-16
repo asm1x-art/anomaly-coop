@@ -134,14 +134,18 @@ namespace coop
 
 	// coop_debug: how many messages of each type went each way, told every DEBUG_TRAFFIC_MS
 	static const u32 DEBUG_TRAFFIC_MS = 5000;
-	static const u16 MAX_TYPES = 64;
+	static const u16 MAX_TYPES = 80;
 	static u32 g_sent[MAX_TYPES], g_received[MAX_TYPES];
+	static u32 g_sent_bytes[MAX_TYPES], g_received_bytes[MAX_TYPES];
 	static u32 g_last_traffic = 0;
 
-	static void count(u32* counts, u16 type)
+	static void count(u32* counts, u32* bytes, u16 type, u32 size)
 	{
 		if (debug_mode && type < MAX_TYPES)
+		{
 			++counts[type];
+			bytes[type] += size;
+		}
 	}
 
 	static void debug_traffic()
@@ -155,17 +159,17 @@ namespace coop
 			string32 one;
 			if (g_sent[type])
 			{
-				xr_sprintf(one, " %u:%u", type, g_sent[type]);
+				xr_sprintf(one, " %u:%u/%u", type, g_sent[type], g_sent_bytes[type]);
 				sent += one;
 			}
 			if (g_received[type])
 			{
-				xr_sprintf(one, " %u:%u", type, g_received[type]);
+				xr_sprintf(one, " %u:%u/%u", type, g_received[type], g_received_bytes[type]);
 				received += one;
 			}
-			g_sent[type] = g_received[type] = 0;
+			g_sent[type] = g_received[type] = g_sent_bytes[type] = g_received_bytes[type] = 0;
 		}
-		Msg("[coop dbg] messages in %u s (type:count, coop_net.h): sent%s | received%s", DEBUG_TRAFFIC_MS / 1000,
+		Msg("[coop dbg] messages in %u s (type:count/bytes, coop_net.h): sent%s | received%s", DEBUG_TRAFFIC_MS / 1000,
 		    sent.empty() ? " none" : sent.c_str(), received.empty() ? " none" : received.c_str());
 	}
 
@@ -389,7 +393,7 @@ namespace coop
 	{
 		if (m_state != eConnected)
 			return;
-		count(g_sent, *(const u16*)P.B.data);
+		count(g_sent, g_sent_bytes, *(const u16*)P.B.data, P.B.count + sizeof(u32));
 
 		xr_vector<u8> buf(sizeof(u32) + P.B.count);
 		*(u32*)buf.data() = P.B.count;
@@ -411,7 +415,7 @@ namespace coop
 	{
 		u16 type;
 		P.r_begin(type);
-		count(g_received, type);
+		count(g_received, g_received_bytes, type, P.B.count + sizeof(u32));
 
 		switch (type)
 		{
@@ -606,12 +610,9 @@ namespace coop
 			on_peer_action(sender, P);
 			break;
 		}
-		case M_NPC_STATES:
-		{
-			const u32 sender = P.r_u32();
-			on_npc_states(sender, P);
+		case M_NPC_REPL:
+			on_npc_repl(P);
 			break;
-		}
 		case M_COOP_HIT:
 		{
 			const u32 sender = P.r_u32();
