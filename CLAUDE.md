@@ -58,6 +58,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - axr_main `intercepts` is mirrored by the engine (`xr_callbacks`, task 7): any new code that adds/removes listeners or changes their priority must call `native.changed(name)` (new callbacks: `native.bind`), or the native dispatcher keeps the old list.
 - `CBulletManager::UpdateWorkload` runs in the second frame thread (`Device.seqParallel`, mtBullets) and calls the Lua bullet callbacks from there when they have listeners (upstream): don't add Lua state access in it; ask `script_callbacks_native::unused()` (an atomic counter).
 - Render pool (TBB) tasks may only read shared state: `::Random` is one unsynchronised generator (HOM's re-test delay uses a per-thread one inside `CHOM::worker_scope`), `CalculateBones` and particle visuals stay on the main thread. Split coarsely (subtrees, chunks of hundreds): upstream dropped per-particle `parallel_for` for its overhead. Rules: comment above `CRender::mt_cull`.
+- `Memory.mem_usage()` and `stat_memory` walk the whole heap under its lock: 0.2-0.6 s each with a level loaded (more under Wine). Never put them on a load/save path; loading prints them only with `load_mem_stats 1` (task 12).
+- `CXml::Load` expands `#include` text per load and reuses each include's text within that load (character_desc_general.xml: 42000 includes). Anything that makes an include's expansion depend on more than its name (path, CXml state) must drop that cache. DXML (`_G.COnXmlRead`) then parses each XML again in Lua: main menu ~4 s of the start.
+- `src/xrServerEntities/xml_str_id_loader.h` is UTF-8 (most engine sources are cp1251/ASCII): edit it as UTF-8.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -114,6 +117,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - coop-server tests: an assert failing with a socket open hangs `node --test` (server.close waits for it): close every client in `finally`. Loopback TCP takes ~10 MB in kernel buffers before Node's `writableLength` grows: backlog tests need that much.
 - On the dev server `grep` is ugrep with `--ignore-files`: big test files show as "binary file matches" or nothing; use `command grep -a`.
 - Server tests (`node --test`): destroy client sockets in `finally`, or a failed assert leaves one open and the run hangs instead of failing.
+- Loading times (task 12): `tools/loading/bench.sh <tag> <exe> [cold] [args]` loads the Cordon save `bench_esc` offline under Wine with `-null_render` and plays `[coop_bot_loadbench]` (Cordon -> Garbage -> Cordon); `report.py` splits the log by stage. Null render has no texture/shader/GPU work: that part is measured on the PC only. Run-to-run spread ~0.5 s.
+- `log_timestamps 1` applies only once user.ltx is read: earlier start lines have no time; time them with `LOAD_TIMER`.
+- perf under Wine: the exe has no symbols for perf, use the lld `.map` (`tools/loading/perf_stages.py`). `perf record -k realtime` fails with tracepoints ("wrong clockid"): use `-k monotonic`. A root perf.data needs `sudo perf script -f`. Stop perf by its pid: `pkill -f "perf record ..."` matches its own sudo/shell and breaks the run.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.
