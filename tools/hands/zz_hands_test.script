@@ -1,0 +1,52 @@
+-- Dev-only (task 16): in a running game, checks the hands layer on the real HUD models. Copy to gamedata/scripts
+-- of a test game; after the level loads it gives the actor an AK-74 and a pistol in turn, and while each is in the
+-- hands runs hud_hands_selftest / hud_hands_dump without a pose, with the grip pose and again, then quits.
+-- Results in the log as "* hud_hands ...".
+
+local steps = {
+	{ 6000, function() alife_create_item("wpn_ak74", db.actor) end },
+	{ 9000, function() db.actor:activate_slot(3) end },
+	{ 9250, "hud_hands_dump" },
+	{ 9500, "hud_hands_dump" },
+	{ 9750, "hud_hands_dump" },
+	{ 16000, "hud_hands_selftest" },
+	{ 17000, "hud_hands_pose lr grip 1" },
+	{ 18500, "hud_hands_selftest" },
+	{ 19000, "hud_hands_pose lr off" },
+	{ 20000, "hud_hands_twist off" },
+	{ 20500, "hud_hands_selftest" },
+	{ 21000, "hud_hands_twist on" },
+	{ 22000, function() alife_create_item("wpn_pm", db.actor) end },
+	{ 25000, function() db.actor:activate_slot(2) end },
+	{ 25250, "hud_hands_dump" },
+	{ 25500, "hud_hands_dump" },
+	{ 32000, "hud_hands_selftest" },
+	{ 33000, "hud_hands_pose lr relaxed 1" },
+	{ 34500, "hud_hands_selftest" },
+	{ 35000, "hud_hands_pose lr rules" },
+	{ 36000, "flush" },
+	{ 37000, "quit" },
+}
+
+local t0, i
+
+local function update()
+	local now = time_global()
+	t0 = t0 or now
+	while steps[i] and now - t0 >= steps[i][1] do
+		local s = steps[i][2]
+		printf("* hud_hands test step %s at %s ms: %s", tostring(i), tostring(now - t0), type(s) == "string" and s or "script")
+		if type(s) == "string" then
+			get_console():execute(s)
+		else
+			local ok, err = pcall(s)
+			if not ok then printf("! hud_hands test step %d: %s", i, tostring(err)) end
+		end
+		i = i + 1
+	end
+end
+
+function on_game_start()
+	i = 1
+	RegisterScriptCallback("actor_on_update", update)
+end

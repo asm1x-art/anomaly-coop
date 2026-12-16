@@ -318,6 +318,7 @@ xr_token dead_body_collision_tokens[] =
 };
 
 void register_mp_console_commands();
+void hud_hands_register_console_commands();
 //-----------------------------------------------------------
 
 BOOL g_bCheckTime = FALSE;
@@ -2620,6 +2621,8 @@ void CCC_RegisterCommands()
 	psActorFlags.set(AF_FREELOOK_TOGGLE, FALSE);
 	psActorFlags.set(AF_SIMPLE_PDA, TRUE);
 	psActorFlags.set(AF_3D_PDA, TRUE);
+
+	hud_hands_register_console_commands();
 
 	CMD3(CCC_Mask, "g_crouch_toggle", &psActorFlags, AF_CROUCH_TOGGLE);
 	CMD3(CCC_Mask, "g_walk_toggle", &psActorFlags, AF_WALK_TOGGLE);
