@@ -65,6 +65,11 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `coop_progress` puts our worn things back by id and section: after a death the world goes back to an older save and an id can be another thing (a bolt moved into the pistol slot crashed `CInventory::Update`, null HUD item).
 - Join race: WELCOME can come before the main menu exists (logo video); `coop_on_character_needed` then waits for the menu's first update (`modxml_coop_menu.script`), otherwise nobody asks again and the client stays in the menu.
 - Headless games (`-null_render`, `-coop_host`) never clip the cursor or take the focus (`xr_clip_cursor`, device.h): a hidden 640x480 window trapped the player's cursor.
+- A bone callback runs right after its own bone, before its children; siblings follow in bone order. To correct a leaf computed earlier (l/r_forearm_twist from the hand's callback) also set its `mRenderTransform = mTransform * m2b_transform`. Callbacks also run on copies (`Bone_GetAnimPos`): compare the instance with `LL_GetBoneInstance(id)` before touching other bones. To chain onto a bone that already has one (player_hud's thumb), give it back its own `callback_param` while calling it.
+- `CInifile` caches files by path (DLTX cache): re-reading an edited .ltx at run time needs `CInifile::InvalidateCache(path)` first. A section's lines come back sorted by name, not in file order.
+- `IKinematicsAnimated::LL_MotionDefName_dbg` and `IRenderVisual::getDebugName` exist in DEBUG builds only; a motion's name: search `LL_MotionsSlot(slot).motion_map()` for its index.
+- HUD hands (all 186 `wpn_hand_*`, one 42-bone skeleton): the bind pose is not a flat hand and finger frames flip between joints, so flex axes and signs come from data (`tools/hands/gen_curl.py` -> `hud_hands.ltx`).
+- `xrGame.vcxproj.filters` has raw CR bytes inside some filter names: edit it byte for byte (Python `newline=""`), never through text mode.
 - `coop.clock()` is a double of game ms (~6.4e13): Anomaly's `printf` with `%d` shows it as a negative 32-bit number; format it with `string.format("%.0f")`.
 
 ## Linux build (dev server, clang-cl + lld-link)
@@ -133,6 +138,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `start server(all/single/alife/new)` needs `new_game_map` next to `new_game_faction` in `[character_creation]` of axr_options.ltx.
 - Loading an incompatible save exits the game after OK: never in automated runs.
 - An empty world is seeded without clicks via `-coop_connect` plus a bot `save` step (`-coop_bot`); a test copy of the game without copying db\ points `$arch_dir$` in fsgame.ltx at the original.
+- HUD/bone work without a video card: a `-null_render` game still runs `player_hud::update` and the bone callbacks; `tools/hands/run_stand.sh` loads a save on its own stand (links to the game, own appdata) and runs console checks from a script. Anomaly slots for `activate_slot`: 1 knife, 2 pistol, 3 rifle. Pure bone math: `tools/hands/harness/run.sh` (clang-cl exe under Wine on the game's own animations).
 - Bots on the stand: `[coop_bot_death]` dies once (`die` step: back to its own save, the world again, things put back) and goes on walking and travelling.
 
 ## Git
