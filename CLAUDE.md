@@ -48,6 +48,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Object ids are `xr_object_id` (u32) since engine-ids32, but "no object" is still 0xffff (`OBJECT_ID_NONE`): never write `ALife::_OBJECT_ID(-1)` or `u32(-1)` for it, never test ids with `< 0xffff`. Ids go over the net as u32; MP-only GAME_EVENT_* packets stay 16-bit.
 - STATE data keeps ids as u16 low words in the old place (scripts like utils_stpk parse STATE by offset); write/read ids there with `w_state_id`/`r_state_id` (object_id_state.h), which append the high words after the STATE fields.
 - `[object_ids] limit` (mod_system_coop.ltx) is the id range new objects get; many scripts loop `for id = 1, 65534`: replace them with `alife():max_id()` before raising it.
+- axr_main `intercepts` is mirrored by the engine (`xr_callbacks`, task 7): any new code that adds/removes listeners or changes their priority must call `native.changed(name)` (new callbacks: `native.bind`), or the native dispatcher keeps the old list.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -70,6 +71,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
+- Native Lua helpers vs their Lua originals (task 7): `tools/lua-to-cpp/run.sh` (apt `luajit libluajit-5.1-dev`; the repo's luajit-2 tree has no Linux makefile). It loads the real axr_main/_g_patches with stubs.
 - Engine self-test: `tools/coop_selftest.script`, copied into the game and run with `-coop_selftest`.
 - Automated runs: always start players with `-coop_pick_save exit|personal|newest` (`ui_coop_saves.script`), otherwise a character with an exit save and one of its own waits on the "which save" window for a click.
 - Two instances on one PC need two exe folders (`bin`, `bin2` + `fsgame2.ltx` with its own appdata): the single-instance mutex is per exe folder.
