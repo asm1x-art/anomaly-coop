@@ -319,6 +319,7 @@ ${HELP}`);
       e?.restarting === false ? 'Больше не перезапускается: /restart_host' : e?.restarting ? 'Перезапускается.' : ''].filter(Boolean).join(' '),
     host_up: () => 'Хост запущен.',
     save_failed: (e) => `Мир не сохранился${detail(e, 'reason') ? `: ${detail(e, 'reason')}` : '.'}`,
+    crash: (e) => `Вылет у ${detail(e, 'name')}: ${detail(e, 'title')}${e?.count > 1 ? ` (${e.count}-й раз)` : ''}`,
   };
   if (typeof coop.on === 'function') {
     for (const [event, text] of Object.entries(NEWS)) coop.on(event, (e) => notify(text(e)));

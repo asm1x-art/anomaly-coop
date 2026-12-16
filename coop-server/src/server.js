@@ -4,12 +4,15 @@ import zlib from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import { M, REFUSED, ROLLBACK, LOAD, GROUP, GROUP_NOTE, GROUP_FLAG, PROTOCOL_VERSION, ID_BLOCK_COUNT, NO_BLOCK, CHUNK_SIZE, MAX_SAVES_LISTED,
   EXIT_SAVE_NAME, AUTO_SAVE_NAME, TIME_FLAG, TIME_SET, TIME_TICK_MS, encode, createDecoder, readStringZ, readStringsZ, stringZ, u16, u32 } from './protocol.js';
-import { openStorage, WORLD_FILES } from './storage.js';
+import { openStorage, WORLD_FILES, safeFileName } from './storage.js';
 import { settingsText, FACTIONS } from './settings.js';
 import { WORLD, RULES, FACTION_NAMES, setSetting, setFaction, saveLabel, yesNo, WORLD_EVENTS, worldEventOf, toEveryGame, eventActions } from './admin_commands.js';
 import { createClock } from './clock.js';
 import { createBuildCheck } from './builds.js';
 import { createNews, NEWS_FACT, DEFAULT_NEWS_TYPES } from './news.js';
+import { openSymbols } from './symbols.js';
+import { openCrashes } from './crashes.js';
+import path from 'node:path';
 
 const PUBLIC_NEWS = 30; // the newest news in the public status
 
@@ -21,11 +24,17 @@ const PUBLIC_NEWS = 30; // the newest news in the public status
 // for the in-game admin window too (null: the one made up in data/admin.json). builds: { file, allowDev } for
 // builds.js; none lets every build in. idleTimeoutMs: a connection nothing came from for that long is dead and is
 // dropped (server.cfg idle_timeout; 0: never): a game that lost its way here without a word (its packets lost, its PC
-// gone) would hold its place until the system gave up resending, a quarter of an hour
+// gone) would hold its place until the system gave up resending, a quarter of an hour. logMaxMb: the most a log or
+// crash dump a game sends may be, unpacked (server.cfg log_max_mb; 0: none taken). symbolizer: llvm-symbolizer's
+// path, for the crash dumps' files and lines (server.cfg symbolizer)
 export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', log = console.log, hostSecret = null,
   journalOverlapMs = 60000, autosaveMinutes = null, pauseWhenEmpty = false, adminPassword = null, builds = {},
-  news: newsConfig = {}, adminLockMs = 5 * 60000, allowTests = false, language = 'rus', idleTimeoutMs = 0 } = {}) {
+  news: newsConfig = {}, adminLockMs = 5 * 60000, allowTests = false, language = 'rus', idleTimeoutMs = 0, logMaxMb = 32,
+  symbolizer = 'llvm-symbolizer' } = {}) {
   const storage = openStorage(dataDir);
+  // the crash dumps the games and launchers sent, read with the symbol store and grouped (crashes.js)
+  const symbols = openSymbols(path.join(dataDir, 'symbols'), { symbolizer, log });
+  const crashes = openCrashes(dataDir, symbols, { log });
   // the world's important news, for the launchers (news.js)
   const news = createNews({ load: () => storage.loadNews(), save: (list) => storage.saveNews(list),
     types: newsConfig.types ?? DEFAULT_NEWS_TYPES, keep: newsConfig.keep ?? 50 });
@@ -35,11 +44,20 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
   const names = storage.clientNames();
   let nextId = Math.max(0, ...names.keys()) + 1;
   const clients = new Map(); // id -> { send, name, state, host, socket }
-  // what happened, for the Telegram bot (coop.on): joined, left { name }; host_up, host_down; save_failed
+  // what happened, for the Telegram bot (coop.on): joined, left { name }; host_up, host_down; save_failed;
+  // crash { name, title, count }: a game sent its crash dump
   const events = new EventEmitter();
   const traffic = { in: 0, out: 0, since: Date.now() }; // bytes through the game port, for the admins
   let hostId = null; // the world's host, connected
   const players = () => [...clients].filter(([, c]) => !c.host);
+  // a game's crash dump came: read (llvm-symbolizer runs aside, the games don't wait), logged and told the admins
+  const crashArrived = (name, file) => {
+    crashes.arrived(name, safeFileName(file)).then((group) => {
+      if (!group) return;
+      log(`crash of '${name}': ${group.title} (${group.count} so far)`);
+      events.emit('crash', { name, title: group.title, count: group.count });
+    }).catch((e) => log(`crash of '${name}' ${file}: ${e.message}`));
+  };
   // id block -> player name. Leases follow the name, so a player who reconnects
   // gets the same blocks back and keeps owning the objects created with them.
   const idLeases = storage.loadLeases();
@@ -921,7 +939,14 @@ tests=1` : ''));
           const total = payload.readUInt32LE(at + 4);
           const offset = payload.readUInt32LE(at + 8);
           client.logs ??= new Map();
-          if (offset === 0) client.logs.set(file, { data: Buffer.alloc(total), got: 0 });
+          if (offset === 0) {
+            if (Math.max(raw, total) > logMaxMb * 1024 * 1024) {
+              client.logs.delete(file);
+              log(`[${id}] '${client.name}' sends ${file} of ${raw} bytes: over log_max_mb, not taken`);
+              break;
+            }
+            client.logs.set(file, { data: Buffer.alloc(total), got: 0 });
+          }
           const upload = client.logs.get(file);
           if (!upload || upload.data.length !== total) break; // a piece of an upload we didn't see begin
           upload.got += payload.copy(upload.data, offset, at + 12);
@@ -932,6 +957,7 @@ tests=1` : ''));
             if (data.length !== raw) throw new Error(`${data.length} bytes, ${raw} expected`);
             storage.saveLog(client.name, file, data);
             log(`[${id}] '${client.name}' sent ${file} (${raw} bytes)`);
+            if (/\.mdmp$/i.test(file)) crashArrived(client.name, file);
           } catch (e) {
             log(`[${id}] '${client.name}' sent ${file}, unreadable: ${e.message}`);
           }
@@ -1317,6 +1343,8 @@ tests=1` : ''));
       return id;
     },
     crashes: () => storage.crashes(),
+    // the crashes grouped (crashes.js): a promise
+    crashGroups: () => crashes.groups(),
     crashFile: (player, id, file) => storage.crashFile(player, id, file),
     adminPassword: () => storage.adminPassword(),
     saveSettings(settings) {
