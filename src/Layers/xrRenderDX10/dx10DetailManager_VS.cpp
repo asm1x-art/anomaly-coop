@@ -56,15 +56,16 @@ void CDetailManager::hw_Load_Shaders()
 	// Create shader to access constant storage
 	ref_shader S;
 	S.create("details\\set");
-	R_constant_table& T0 = *(S->E[0]->passes[0]->constants);
-	R_constant_table& T1 = *(S->E[1]->passes[0]->constants);
-	hwc_consts = T0.get("consts");
-	hwc_wave = T0.get("wave");
-	hwc_wind = T0.get("dir2D");
-	hwc_array = T0.get("array");
-	hwc_s_consts = T1.get("consts");
-	hwc_s_xform = T1.get("xform");
-	hwc_s_array = T1.get("array");
+	// a pass's constants may be null: always with -null_render (no shader is compiled, nothing is drawn)
+	R_constant_table* T0 = S->E[0] ? S->E[0]->passes[0]->constants._get() : nullptr;
+	R_constant_table* T1 = S->E[1] ? S->E[1]->passes[0]->constants._get() : nullptr;
+	hwc_consts = T0 ? T0->get("consts") : nullptr;
+	hwc_wave = T0 ? T0->get("wave") : nullptr;
+	hwc_wind = T0 ? T0->get("dir2D") : nullptr;
+	hwc_array = T0 ? T0->get("array") : nullptr;
+	hwc_s_consts = T1 ? T1->get("consts") : nullptr;
+	hwc_s_xform = T1 ? T1->get("xform") : nullptr;
+	hwc_s_array = T1 ? T1->get("array") : nullptr;
 }
 
 void CDetailManager::hw_Render()

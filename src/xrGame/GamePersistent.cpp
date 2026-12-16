@@ -575,7 +575,9 @@ void CGamePersistent::start_logo_intro()
 		{
 			VERIFY(NULL == m_intro);
 			m_intro = xr_new<CUISequencer>();
-			if (allow_logo()) // AVO: skip NVIDIA and other logos at load time
+			// -null_render: the logo video never ends without a renderer, and the main menu (a bot makes its
+			// character there) would never come
+			if (allow_logo() && !g_null_render) // AVO: skip NVIDIA and other logos at load time
 			{
 				m_intro->Start("intro_logo");
 				Msg("intro_start intro_logo");

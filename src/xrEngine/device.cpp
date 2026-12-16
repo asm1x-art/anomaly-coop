@@ -363,7 +363,8 @@ float GetMonitorRefresh()
 	lpDevMode.dmSize = sizeof(DEVMODE);
 	lpDevMode.dmDriverExtra = 0;
 
-	if (EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &lpDevMode) == 0)
+	// 0 and 1 Hz mean "the hardware's default" (Wine under Xvfb gives 0): 1/0 made the frame wait below endless
+	if (EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &lpDevMode) == 0 || lpDevMode.dmDisplayFrequency <= 1)
 	{
 		return 1.f / 60.f;
 	}
@@ -510,7 +511,8 @@ void CRenderDevice::on_idle()
 	STOP_PROFILE;
 
 #ifdef ECO_RENDER // ECO_RENDER START
-	if (Device.Paused() || IsMainMenuActive() || ps_framelimiter)
+	// headless: the fixed tick at the end of the frame paces it, nothing is drawn to wait for
+	if (!g_coop_headless && (Device.Paused() || IsMainMenuActive() || ps_framelimiter))
 	{
 		PROF_EVENT("Eco Render");
 
