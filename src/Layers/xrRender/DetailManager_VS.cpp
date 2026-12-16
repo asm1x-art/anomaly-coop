@@ -12,6 +12,7 @@
 #endif
 
 #include "../xrRenderDX10/dx10BufferUtils.h"
+#include "../../xrCore/profiler.h"
 
 const int quant = 16384;
 const int c_hdr = 10;
