@@ -172,7 +172,7 @@ function Write-UserLtx([int]$textureLod) {
 		g_always_active = 'on'; keypress_on_start = 'off'; log_timestamps = '1'; snd_volume_eff = '0';
 		snd_volume_music = '0'; snd_cache_size = '8'; rs_screenmode = 'windowed'; vid_mode = "${Width}x${Height}";
 		texture_lod = "$textureLod"; r_screenshot_mode = 'jpg'; prof_spikes = '0'; r__mt_cull = '0';
-		r__mt_particles = '0'; ai_mt_paths = '0'
+		r__mt_particles = '0'; ai_mt_paths = '0'; rs_v_sync = 'off'
 	}
 	$lines = @(Get-Content $u | Where-Object { $k = ($_ -split ' ', 2)[0]; -not $set.Contains($k) })
 	foreach ($k in $set.Keys) { $lines += "$k $($set[$k])" }

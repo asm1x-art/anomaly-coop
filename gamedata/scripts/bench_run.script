@@ -563,6 +563,13 @@ actions.shot = {
 		if not ini_sys:r_float_ex(sec, "seconds") and pts[2] then
 			yaw = heading(pts[1], pts[2]) or yaw
 		end
+		-- a weapon in hand, or the hands shot shows nothing: the first filled slot of shot_slots
+		for n in string.gmatch(ini_sys:r_string_ex(S, "shot_slots") or "3,2", "%d+") do
+			if db.actor:item_in_slot(tonumber(n)) then
+				db.actor:activate_slot(tonumber(n))
+				break
+			end
+		end
 		put(pts[1])
 		look(yaw, math.rad(ini_sys:r_float_ex(sec, "pitch") or 0))
 		return { pt = pts[1], yaw = yaw, pitch = math.rad(ini_sys:r_float_ex(sec, "pitch") or 0),

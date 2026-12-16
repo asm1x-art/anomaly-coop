@@ -45,7 +45,7 @@ def read_part(path):
             'meta': {}}
     f = os.path.join(path, 'bench_results.jsonl')
     if os.path.exists(f):
-        for raw in open(f, encoding='utf-8', errors='replace'):
+        for raw in open(f, encoding='utf-8-sig', errors='replace'):
             raw = raw.strip()
             if not raw:
                 continue
@@ -72,14 +72,14 @@ def read_part(path):
             pass
     f = os.path.join(path, 'part.json')
     if os.path.exists(f):
-        part['meta'] = json.load(open(f))
+        part['meta'] = json.load(open(f, encoding='utf-8-sig'))
     return part
 
 
 def read_run(path):
     run = {'path': path, 'parts': [], 'meta': {}}
     if os.path.exists(os.path.join(path, 'meta.json')):
-        run['meta'] = json.load(open(os.path.join(path, 'meta.json')))
+        run['meta'] = json.load(open(os.path.join(path, 'meta.json'), encoding='utf-8-sig'))
     if os.path.exists(os.path.join(path, 'bench_results.jsonl')) or os.path.exists(os.path.join(path, 'xray.log')):
         run['parts'].append(read_part(path))
     for d in sorted(os.listdir(path)):
