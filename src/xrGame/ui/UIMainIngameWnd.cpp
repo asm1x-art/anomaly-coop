@@ -203,7 +203,7 @@ void CUIMainIngameWnd::Init()
 		"wounds",
 		"starvation",
 		"fatigue",
-		"invincible"
+		"invincible",
 		"artefact"
 	};
 
