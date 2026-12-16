@@ -270,6 +270,17 @@ actions.travel = {
 	end,
 }
 
+-- console, command[, argument]: a console command (e.g. "console, save, name": the save bench, tools/saves); the
+-- argument apart, as the ini drops the space between them
+actions.console = {
+	start = function(a)
+		local cmd = (a[2] or "") .. (a[3] and (" " .. a[3]) or "")
+		status("console: " .. cmd)
+		get_console():execute(cmd)
+		return nil
+	end,
+}
+
 -- quit: the game ends (the test driver sees it in the status file)
 actions.quit = {
 	start = function()
