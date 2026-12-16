@@ -55,7 +55,7 @@ local function refresh_marks()
 	local faction = character_community(db.actor):sub(7)
 	points = utils_data.collect_section(ini_file("plugins\\faction_quick_travel.ltx"), faction, true) or {}
 	local sim = alife()
-	for i = 1, 65534 do
+	for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local smart = sim:object(i)
 		if smart and smart:clsid() == clsid.smart_terrain and points[smart:name()] then
 			if level.map_has_object_spot(i, MARK) ~= 0 then

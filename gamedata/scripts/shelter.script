@@ -1268,7 +1268,7 @@ local function give_pdas()
 		for _, item in ipairs(o.items or {}) do
 			if string.find(item, "^shelter_pda_") then
 				local owner = stash
-				for id = 1, 65534 do
+				for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 					local se = alife():object(id)
 					if se and se:section_name() == o.section and se:alive() then
 						owner = se

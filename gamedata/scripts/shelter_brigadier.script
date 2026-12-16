@@ -405,7 +405,7 @@ local function carried_weapon(gear, npc_id, pos)
 	if held then
 		return held
 	end
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = alife():object(id)
 		if se and se:section_name() == gear.weapon and se.parent_id == 65535 and se.position:distance_to(pos) < DROPPED then
 			return level.object_by_id(id)
@@ -508,7 +508,7 @@ function catch_up()
 	local stash = alife_object(shelter.state("stash_id", 65535))
 	for section, gear in pairs(GEAR) do
 		local alive = false
-		for id = 1, 65534 do
+		for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 			local se = alife():object(id)
 			if se and se:section_name() == section and se:alive() then
 				alive = true -- their body will drop it

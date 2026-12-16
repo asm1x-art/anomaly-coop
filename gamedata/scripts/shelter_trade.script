@@ -314,7 +314,7 @@ end
 local function items_in(test, goods_only)
 	local sim, items = alife(), {}
 	local boxes, held = {}, {}
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		if se then
 			if se.parent_id ~= 65535 then
@@ -386,7 +386,7 @@ end
 -- the shelter's boxes for picking, the working ones left out: { id, section, position, count }
 function boxes()
 	local sim, out, held, skip = alife(), {}, {}, settings().not_boxes
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		if se then
 			if se.parent_id ~= 65535 then
@@ -444,7 +444,7 @@ local function old_till_gone()
 	end
 	shelter.once("till_gone", function()
 		local sim, sum, money, other = alife(), shelter.state("till_pending", 0) or 0, {}, false
-		for i = 1, 65534 do
+		for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 			local se = sim:object(i)
 			if se and se.parent_id == id then
 				local n = tonumber(string.match(se:section_name(), "^money_(%d+)$"))

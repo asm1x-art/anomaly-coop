@@ -293,7 +293,7 @@ end
 
 local function drop_mound(section)
 	local sim = alife()
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		if se and se:section_name() == section then
 			alife_release(se)
@@ -317,7 +317,7 @@ end
 -- the lower door stood for a day at the stairs' landing at y -7, not at the tunnel
 local function move_low_door()
 	local sim = alife()
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		if se and se:section_name() == "shelter_lift_door_low" then
 			alife_release(se)

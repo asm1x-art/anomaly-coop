@@ -1374,7 +1374,7 @@ function switch_on_off_steps(id)
 		if se_item then
 			if simulation_objects.is_on_the_actor_level(se_item) then
 				local sim = alife()
-				for i=1,65535 do
+				for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 					local se_obj = sim:object(i)
 					if se_obj and (not simulation_objects.is_on_the_actor_level(se_obj)) then
 						alife():teleport_object(id, se_obj.m_game_vertex_id, se_obj.m_level_vertex_id, se_obj.position)

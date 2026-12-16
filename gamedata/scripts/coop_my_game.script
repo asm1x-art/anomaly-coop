@@ -141,7 +141,7 @@ function refresh_transitions()
 	local on = flag("all_transitions")
 	local sim = alife()
 	local changers, teleports = {}, {}
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		if se then
 			local cls = se:clsid()
