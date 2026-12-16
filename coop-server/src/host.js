@@ -17,7 +17,7 @@ export function splitArgs(text) {
 // gameDir, exe (from gameDir), args (more of the game's command line, e.g. its own -fsltx); port: the server's;
 // events: the server's (coop.on), told host_down { code, restarting }
 export function startHost({ gameDir, exe, args = '', port, secret, events, log = console.log }) {
-  const exePath = path.resolve(gameDir, exe);
+  const exePath = path.resolve(gameDir, process.platform === 'win32' ? exe : exe.replaceAll('\\', '/')); // the default is bin\AnomalyDX11.exe
   // -coop_connect last: it takes the words after it (coop_connect <host>[:port] [name])
   // -silent_error_mode: a crash ends it, with a report but no window to answer (the engine's own errors end it too)
   const argv = ['-coop_host', secret, '-nosound', '-silent_error_mode', ...splitArgs(args), '-coop_connect',
@@ -32,7 +32,9 @@ export function startHost({ gameDir, exe, args = '', port, secret, events, log =
   const launch = () => {
     timer = null;
     gaveUp = false;
-    child = spawn(exePath, argv, { cwd: path.dirname(exePath), stdio: 'ignore', windowsHide: true });
+    // on Linux the game runs through Wine; its display and prefix come from the environment (DISPLAY, WINEPREFIX)
+    const [cmd, cmdArgs] = process.platform === 'win32' ? [exePath, argv] : ['wine', [exePath, ...argv]];
+    child = spawn(cmd, cmdArgs, { cwd: path.dirname(exePath), stdio: 'ignore', windowsHide: true });
     startedAt = Date.now();
     log(`host: started ${exePath} (pid ${child.pid})`);
     const self = child;

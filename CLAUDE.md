@@ -86,6 +86,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Crash addresses from the Linux build: `_build/linux/bin/AnomalyDX11.exe.map` (lld `/map`) + `WINEDEBUG=+seh` (`dispatch_exception ... addr=`).
 - A new worktree under /srv/cf needs its own casefold flag: `sudo mkdir <dir> && sudo chown dev: <dir> && sudo chattr +F <dir>` before `git worktree add` (only an empty dir takes +F); without it ninja stops on `xImage.cpp ... missing`.
 - With `NO_BUG_TRAP` (build_config_defines.h) `USE_OWN_MINI_DUMP` was never defined, so the game wrote no mini dumps at all; now always on (xrDebugNew.cpp), R_ASSERT/FATAL dump their own `RtlCaptureContext` under code `0xE0000F01`. Crash dumps: `coop-server/tools/crashes.js`, symbols per build `tools/symbols.js add`.
+- The clang exe runs under Wine 9 (Ubuntu apt) with `-null_render`: Xvfb display, `ALSOFT_DRIVERS=null`, prefix `~/.wine-bots`; Wine's builtin msvcp140/d3dx/d3dcompiler are enough, only `sdk/binaries/*.dll` go next to it.
+- On Linux coop-server starts the host through `wine` (`host.js`): run the server with DISPLAY (Xvfb) and WINEPREFIX set, `[host] args = -null_render`.
+- ModDB (downloads of the base game) answers 403 with a Cloudflare challenge to the dev VPS: base game files have to come from the PC (rsync), not from ModDB.
 
 ## Testing
 - Lua syntax without the game: compile each `.script` with `lupa.luajit21` `loadstring` (decode cp1251).
