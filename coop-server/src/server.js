@@ -837,7 +837,8 @@ tests=1` : ''));
     const id = nextId++;
     const addr = `${socket.remoteAddress}:${socket.remotePort}`;
     const out = createOutbox(socket, { congestBytes: netCfg.congest_kb * 1024, inflightBytes: netCfg.inflight_kb * 1024, stats: netStats,
-      onBytes: (bytes) => (traffic.out += bytes) });
+      stallMs: netCfg.ack_stall_ms, onBytes: (bytes) => (traffic.out += bytes),
+      onStall: (behind) => log(`[${id}] '${client?.name}' says it is ${Math.round(behind / 1024)} KB behind for ${netCfg.ack_stall_ms} ms while its ACKs keep coming: its count is off, taken as caught up`) });
     const send = (type, payload, from = null) => out.send(type, payload, from);
     let client = null; // set after HELLO
     let upload = null; // { files: Buffer[] } while this client sends the world

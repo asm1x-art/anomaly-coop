@@ -57,6 +57,34 @@ test('outbox: states wait while the link is backed up, the newest one per key go
   assert.equal(stats.out[M.PEER_STATE].messages, 2);
 });
 
+test('outbox: ACKs that keep coming but stay behind (a game that lost count) are taken as caught up after ack_stall_ms', () => {
+  const socket = fakeSocket();
+  const stalls = [];
+  const out = createOutbox(socket, { inflightBytes: 100, stallMs: 1000, onStall: (behind) => stalls.push(behind) });
+  out.send(M.ENTITY_DEATH, Buffer.alloc(200)); // 206 bytes
+  out.ack(6, 0); // the game counts 200 bytes short (messages it dropped without counting them)
+  out.state('peer:1', 1, M.PEER_STATE, Buffer.from('a'));
+  assert.equal(out.heldCount(), 1);
+  out.ack(6, 500);
+  assert.equal(out.heldCount(), 1); // behind for half the time: may still be a slow game
+  out.ack(6, 1000);
+  assert.deepEqual(stalls, [200]);
+  const peerFrame = 6 + 1;
+  assert.equal(out.heldCount(), 0); // taken as caught up: the state went
+  assert.equal(out.inFlight(), peerFrame);
+  // from then on its count is read 200 further on: a state goes at once while it keeps up that way
+  out.ack(6 + peerFrame, 1100);
+  assert.equal(out.state('peer:1', 1, M.PEER_STATE, Buffer.from('b')), true);
+  // a game ahead of that (it counted right after all) is read as it says
+  out.ack(206 + 2 * peerFrame, 1200);
+  assert.equal(out.inFlight(), 0);
+  // one that only stands still for a moment (a level loading) is not touched
+  out.send(M.ENTITY_DEATH, Buffer.alloc(200));
+  out.ack(206 + 2 * peerFrame, 1300);
+  out.ack(206 + 2 * peerFrame, 2200);
+  assert.deepEqual(stalls, [200]);
+});
+
 test('a player on another level hears where a player is once a peer_other_level_ms, at once when it changes level', async () => {
   const server = await startServer(options({ peer_other_level_ms: 400 }));
   const { port } = server.address();

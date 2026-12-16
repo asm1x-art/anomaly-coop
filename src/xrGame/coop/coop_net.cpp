@@ -108,10 +108,16 @@ namespace coop
 		u32 m_last_log_flush = 0;
 		u32 m_last_actor_state = 0;
 		u32 m_last_ack = 0;
-		u32 m_handled_bytes = 0; // of what the server sent this connection, as it counts them (u32 size + message)
+		// Of what the server sent this connection, as it counts them (u32 size + message): all read off the socket, for
+		// the ACK (under m_inbox_lock). Counted as they come, not as they are handled: messages dropped on the way (a
+		// world download, a player gone), held for later or kept off the inbox (TIME, PONG) were never counted when
+		// handling did it, the ACK fell further behind for good, and the server held back every state from this game
+		// (PC check 2026-12-16: no other player seen for 30 min after a level change)
+		u32 m_received_bytes = 0;
 		u32 m_sent_bytes = 0;    // of what we sent the server this connection, counted the same way
-		// both as they were two frames ago: a save made now has whatever those messages changed (a message is handled
-		// in one frame, the engine events it starts may run in the next), for the server's journal (save_marks)
+		// where the oldest message still waiting in the inbox starts (all before it handled or dropped), and what we had
+		// sent, both as they were two frames ago: a save made now has whatever those messages changed (a message is
+		// handled in one frame, the engine events it starts may run in the next), for the server's journal (save_marks)
 		u32 m_handled_mark[2] = {}, m_sent_mark[2] = {};
 	public:
 		void save_marks(u32& handled, u32& sent) const { handled = m_handled_mark[1]; sent = m_sent_mark[1]; }
@@ -237,7 +243,7 @@ namespace coop
 		m_socket_error = 0;
 		m_hello_sent = false;
 		m_welcomed = false;
-		m_handled_bytes = 0;
+		m_received_bytes = 0;
 		m_sent_bytes = 0;
 		m_handled_mark[0] = m_handled_mark[1] = m_sent_mark[0] = m_sent_mark[1] = 0;
 		m_client_id = 0;
@@ -365,6 +371,10 @@ namespace coop
 			xr_vector<u8> msg(size);
 			if (!recv_all(msg.data(), size))
 				break;
+			{
+				std::lock_guard<std::mutex> lock(m_inbox_lock);
+				m_received_bytes += size + sizeof(u32);
+			}
 
 			if (*(const u16*)msg.data() == M_TIME)
 			{
@@ -430,7 +440,6 @@ namespace coop
 		u16 type;
 		P.r_begin(type);
 		count(g_received, g_received_bytes, type, P.B.count + sizeof(u32));
-		m_handled_bytes += P.B.count + sizeof(u32);
 
 		switch (type)
 		{
@@ -760,7 +769,13 @@ namespace coop
 	void CClient::OnFrame()
 	{
 		m_handled_mark[1] = m_handled_mark[0];
-		m_handled_mark[0] = m_handled_bytes;
+		{
+			std::lock_guard<std::mutex> lock(m_inbox_lock);
+			u32 waiting = 0;
+			for (const xr_vector<u8>& msg : m_inbox)
+				waiting += u32(msg.size()) + sizeof(u32);
+			m_handled_mark[0] = m_received_bytes - waiting;
+		}
 		m_sent_mark[1] = m_sent_mark[0];
 		m_sent_mark[0] = m_sent_bytes;
 		// co-op sessions are debugged from the log while the games run
@@ -896,13 +911,18 @@ namespace coop
 			send(P);
 		}
 		// the server sends states only while we keep up with them (coop-server/src/replication.js): a slow link or a
-		// level loading (messages wait unhandled) gets the newest ones later instead of a queue of old ones
+		// level loading (no frames, no ACK) gets the newest ones later instead of a queue of old ones
 		if (now - m_last_ack >= ACK_INTERVAL_MS)
 		{
 			m_last_ack = now;
 			NET_Packet P;
 			P.w_begin(M_ACK);
-			P.w_u32(m_handled_bytes);
+			u32 received;
+			{
+				std::lock_guard<std::mutex> lock(m_inbox_lock);
+				received = m_received_bytes;
+			}
+			P.w_u32(received);
 			send(P);
 		}
 		if (now - m_last_actor_state >= ACTOR_STATE_INTERVAL_MS)
