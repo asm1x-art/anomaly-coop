@@ -136,7 +136,8 @@ dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, b
 
 	IReader* data = FS.r_open(fn);
 	ogf_header H;
-	data->r_chunk_safe(OGF_HEADER, &H, sizeof(H));
+	if (!data->r_chunk_safe(OGF_HEADER, &H, sizeof(H))) // H.type would be stack garbage
+		Debug.fatal(DEBUG_INFO, "Model '%s' has no OGF header (broken file)", fn);
 	V = Instance_Create(H.type);
 	V->Load(N, data, 0);
 	FS.r_close(data);
@@ -153,7 +154,8 @@ dxRender_Visual* CModelPool::Instance_Load(LPCSTR name, IReader* data, BOOL allo
 	dxRender_Visual* V;
 
 	ogf_header H;
-	data->r_chunk_safe(OGF_HEADER, &H, sizeof(H));
+	if (!data->r_chunk_safe(OGF_HEADER, &H, sizeof(H))) // H.type would be stack garbage
+		Debug.fatal(DEBUG_INFO, "Model '%s' has no OGF header (broken file)", name);
 	V = Instance_Create(H.type);
 	V->Load(name, data, 0);
 

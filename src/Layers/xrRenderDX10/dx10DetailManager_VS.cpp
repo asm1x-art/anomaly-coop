@@ -270,6 +270,9 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 					c_storage = (Fvector4*)pVData;
 				}
 				VERIFY(c_storage);
+				// a pass whose vertex shader has no "array" constant (mismatched shader mod) cannot be instanced: skip it instead of writing through null
+				if (!c_storage)
+					continue;
 
 				u32 dwBatch = 0;
 
