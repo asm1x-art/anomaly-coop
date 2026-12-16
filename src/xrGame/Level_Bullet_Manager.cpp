@@ -14,6 +14,7 @@
 #include "reward_event_generator.h"
 #include "material_manager.h"
 #include "Weapon.h"
+#include "script_callbacks_native_api.h" // no Lua table per bullet when nobody listens
 
 #include "../Include/xrRender/UIRender.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -287,7 +288,7 @@ s32 CBulletManager::AddBullet(const Fvector& position,
 
 	// demonized - bullet on init callback
 	::luabind::functor<void> funct;
-	if (ai().script_engine().functor("_G.CBulletOnInit", funct)) {
+	if (!script_callbacks_native::unused("bullet_on_init") && ai().script_engine().functor("_G.CBulletOnInit", funct)) {
 		::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
 		populateBulletTable(
 			table,
@@ -967,7 +968,7 @@ static bool try_update_bullet(SBullet& bullet, Fvector const& gravity, float con
 
 	// demonized: bullet on update callback
 	::luabind::functor<void> funct;
-	if (ai().script_engine().functor("_G.CBulletOnUpdate", funct)) {
+	if (!script_callbacks_native::unused("bullet_on_update") && ai().script_engine().functor("_G.CBulletOnUpdate", funct)) {
 		::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
 		populateBulletTable(
 			table,
@@ -1257,7 +1258,7 @@ void CBulletManager::CommitEvents() // @ the start of frame
 			{
 				// demonized: bullet on impact callback
 				::luabind::functor<void> funct;
-				if (ai().script_engine().functor("_G.CBulletOnImpact", funct)) {
+				if (!script_callbacks_native::unused("bullet_on_impact") && ai().script_engine().functor("_G.CBulletOnImpact", funct)) {
 					::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
 					populateBulletTable(
 						table,
@@ -1286,7 +1287,7 @@ void CBulletManager::CommitEvents() // @ the start of frame
 			{
 				// demonized: bullet on remove callback
 				::luabind::functor<void> funct;
-				if (ai().script_engine().functor("_G.CBulletOnRemove", funct)) {
+				if (!script_callbacks_native::unused("bullet_on_remove") && ai().script_engine().functor("_G.CBulletOnRemove", funct)) {
 					::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
 					populateBulletTable(
 						table,

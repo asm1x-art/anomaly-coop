@@ -1,0 +1,14 @@
+; Engine task 7: heavy Lua paths moved into C++ (src/xrGame/script_callbacks_native.*). Each switch keeps the old Lua
+; way when false, for A/B on the same game. Read at game start; the console commands change them while playing.
+[lua_cpp]
+native_callbacks             = true ; SendScriptCallback (axr_main.make_callback) dispatched by the engine from a cached
+                                    ; sorted listener list (no sort and no garbage per call); false: the old Lua loop.
+                                    ; console: lua_native_callbacks 0/1
+skip_unused_engine_callbacks = true ; the engine does not build Lua tables for bullet_on_init/update/impact/remove when
+                                    ; no script listens to them (one table per flying bullet per frame otherwise).
+                                    ; console: lua_skip_unused_callbacks 0/1
+native_helpers               = true ; hot Lua loops done by the engine (lua_cpp.*), now: the monster loop of
+                                    ; aaaa_script_fixes_mp anomaly_restrictor_update (monsters near anomalies, every
+                                    ; frame). false: the Lua loops. console: lua_native_helpers 0/1
+prof_top                     = 40   ; listeners listed by `lua_prof <seconds>` (time per frame of every callback listener
+                                    ; and time event, "* [luaprof]" lines in the log)

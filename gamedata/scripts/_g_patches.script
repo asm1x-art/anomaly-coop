@@ -1555,6 +1555,7 @@ _G.ResetTimeEvent = function(ev_id,act_id,timer)
 	end
 end
 local ev_reinsert = {}
+local ev_prof = rawget(_G, "xr_callbacks") -- engine profiler (lua_prof); nil on old engines
 _G.ProcessEventQueue = function(force)
 	-- While sleep is active, postpone all events so they wont fire all at once when flag is down
 	if has_alife_info("sleep_active") then
@@ -1597,7 +1598,14 @@ _G.ProcessEventQueue = function(force)
         ]]
         local timer = node.timer
         local result
-		if node.p then
+		if ev_prof and ev_prof.profiling then
+			-- lua_prof running: time this event (engine, xr_callbacks.prof_call)
+			if node.p then
+				result = ev_prof.prof_call(node.ev_id, node.f, unpack(node.p))
+			else
+				result = ev_prof.prof_call(node.ev_id, node.f)
+			end
+		elseif node.p then
         	result = node.f(unpack(node.p))
         else
         	result = node.f()

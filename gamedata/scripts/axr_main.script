@@ -245,10 +245,16 @@ local next_index = {}
 local callback_order = {}
 local callback_constraints = {}
 
+-- Native dispatcher (engine, xr_callbacks): keeps a sorted copy of every intercept table, told about each
+-- change below; xr_callbacks.enabled ([lua_cpp] native_callbacks, console lua_native_callbacks) picks it
+-- over the Lua loop in make_callback. Old engines have no xr_callbacks: Lua only.
+local native = rawget(_G, "xr_callbacks")
+
 for name,v in pairs(intercepts) do
 	next_index[name] = 1
 	callback_order[name] = {}
 	callback_constraints[name] = {}
+	if native then native.bind(name, v) end
 end
 
 local function callback_priority_name(priority)
@@ -500,6 +506,7 @@ function callback_add(name)
 		next_index[name] = 1
 		callback_order[name] = {}
 		callback_constraints[name] = {}
+		if native then native.bind(name, intercepts[name]) end
 	else
 		printf("![axr_main callback_add] callback %s already exists!",name)
 		callstack()
@@ -576,6 +583,7 @@ function callback_set(name, func_or_userdata, before_funcs, after_funcs, priorit
 		printf("![axr_main callback_set] rejected callback for %s: %s", tostring(func_or_userdata), name, reorder_error)
 		callstack()
 	end
+	if native then native.changed(name) end
 end
 
 function callback_unset(name,func_or_userdata)
@@ -600,6 +608,7 @@ function callback_unset(name,func_or_userdata)
 			printf("![axr_main callback_unset] failed to reorder callback %s after unregistering %s: %s", name, tostring(func_or_userdata), reorder_error)
 			callstack()
 		end
+		if native then native.changed(name) end
 	else
 		printf("![axr_main callback_unset] callback %s doesn't exist!",name)
 		callstack()
@@ -607,6 +616,9 @@ function callback_unset(name,func_or_userdata)
 end
 
 function make_callback(name,...)
+	if native and native.enabled then
+		return native.dispatch(name,...)
+	end
 	if (intercepts[name]) then
 		for func_or_userdata, v in spairs(intercepts[name], sort_func_values_ascend) do 
 			if (type(func_or_userdata) == "function") then 

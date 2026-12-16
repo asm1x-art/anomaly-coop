@@ -1279,6 +1279,8 @@
     <ClInclude Include="Level.h" />
     <ClInclude Include="LevelDebugScript.h" />
     <ClInclude Include="Level_Bullet_Manager.h" />
+    <ClInclude Include="script_callbacks_native.h" />
+    <ClInclude Include="script_callbacks_native_api.h" />
     <ClInclude Include="level_changer.h" />
     <ClInclude Include="level_debug.h" />
     <ClInclude Include="level_graph.h" />
@@ -3109,6 +3111,7 @@
     </ClCompile>
     <ClCompile Include="LevelDebugScript.cpp" />
     <ClCompile Include="Level_Bullet_Manager.cpp" />
+    <ClCompile Include="script_callbacks_native.cpp" />
     <ClCompile Include="Level_bullet_manager_firetrace.cpp" />
     <ClCompile Include="level_changer.cpp" />
     <ClCompile Include="level_debug.cpp" />

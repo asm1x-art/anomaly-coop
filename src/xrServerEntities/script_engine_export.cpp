@@ -22,6 +22,9 @@
 #include "ui/UIActorMenu.h"
 #include "ui/UIMainIngameWnd.h"
 #include "ui/UIPdaWnd.h"
+#ifndef XRSE_FACTORY_EXPORTS
+#include "script_callbacks_native_api.h"
+#endif
 
 void export_classes	(lua_State *L)
 {
@@ -78,6 +81,7 @@ void export_classes	(lua_State *L)
 	IRender_VisualScript::script_register(L);
 	IKinematicsAnimatedScript::script_register(L);
 	CScriptGameDifficulty::script_register(L);
+	script_callbacks_native::register_lua(L); // xr_callbacks: native axr_main dispatcher (task 7)
 	CHairsZone::script_register(L);
 	CHangingLamp::script_register(L);
 	CHelicopter::script_register(L);
