@@ -67,7 +67,7 @@ end
 -- Initialise metadata
 local function reinit_obj_data()
     local sim = alife()
-    for i=1,65534 do
+    for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
         local se_obj = sim:object(i)
         if se_obj then
             local placeable_type = hf_furniture_types.get_type(se_obj)

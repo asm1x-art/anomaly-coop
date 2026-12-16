@@ -23,7 +23,7 @@ end
 local function refill(box_id, level_name)
 	local sim = alife()
 	local old = {}
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		if se and se.parent_id == box_id then
 			old[#old + 1] = se

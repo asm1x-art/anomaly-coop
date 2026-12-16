@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "script_callbacks_native_api.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrEngine/customhud.h"
@@ -3418,4 +3419,6 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "coop_autosave_interval", &coop::autosave_interval, 0, 120);
 	CMD4(CCC_Integer, "coop_debug", &coop::debug_mode, 0, 1);
 	CMD2(CCC_Color, "coop_peer_color", &coop::peer_color);
+
+	script_callbacks_native::register_console(); // lua_native_callbacks, lua_skip_unused_callbacks, lua_prof
 }

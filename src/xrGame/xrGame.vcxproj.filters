@@ -7419,6 +7419,12 @@
     <ClInclude Include="..\xrServerEntities\script_engine_export.h">
       <Filter>AI\AScript\ScriptEngine</Filter>
     </ClInclude>
+    <ClInclude Include="script_callbacks_native.h">
+      <Filter>AI\AScript\ScriptEngine</Filter>
+    </ClInclude>
+    <ClInclude Include="script_callbacks_native_api.h">
+      <Filter>AI\AScript\ScriptEngine</Filter>
+    </ClInclude>
     <ClInclude Include="..\Include\xrRender\DrawUtils.h">
       <Filter>Core\Server\Editor</Filter>
     </ClInclude>
@@ -8901,6 +8907,9 @@
       <Filter>AI\AScript\ScriptEngine</Filter>
     </ClCompile>
     <ClCompile Include="..\xrServerEntities\script_engine_export.cpp">
+      <Filter>AI\AScript\ScriptEngine</Filter>
+    </ClCompile>
+    <ClCompile Include="script_callbacks_native.cpp">
       <Filter>AI\AScript\ScriptEngine</Filter>
     </ClCompile>
     <ClCompile Include="script_engine_help.cpp">

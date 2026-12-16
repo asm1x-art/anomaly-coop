@@ -132,8 +132,8 @@ local function prune()
 	end
 end
 
--- the Zone's artefacts lying loose on the level, taken away (by its authority, for everyone): sweep_ids ids a frame
-local job = nil -- { lvl, next id, count }
+-- the Zone's artefacts lying loose on the level, taken away (by its authority, for everyone): sweep_ids objects a frame
+local job = nil -- { lvl, ids (all objects when it began), next index, per frame, count }
 
 -- the Zone's own: born in a field, or never rolled by a known source (a first sight, junk with no grade); not one
 -- that came from a body, a trader, a stash, a reward, a raid or a chamber: that one went through a player's hands
@@ -147,8 +147,10 @@ local function sweep_step()
 		return
 	end
 	local sim, gg = alife(), game_graph()
-	local last = math.min(65534, job.id + (ini_sys:r_float_ex(S, "sweep_ids") or 2048) - 1)
-	for id = job.id, last do
+	local ids = job.ids
+	local last = math.min(#ids, job.i + job.per - 1)
+	for k = job.i, last do
+		local id = ids[k]
 		local se = sim:object(id)
 		if se and se.parent_id == 65535 and IsArtefact(nil, se:clsid()) and zones_own(id) and not ZE.marked("drop:" .. id)
 			and sim:level_name(gg:vertex(se.m_game_vertex_id):level_id()) == job.lvl then
@@ -156,15 +158,17 @@ local function sweep_step()
 			job.n = job.n + 1
 		end
 	end
-	job.id = last + 1
-	if job.id > 65534 then
+	job.i = last + 1
+	if job.i > #ids then
 		printf("[coop] zone event calm on %s: %s artefact(s) lying there taken away", job.lvl, job.n)
 		job = nil
 	end
 end
 
 local function sweep(lvl)
-	job = { lvl = lvl, id = 1, n = 0 }
+	-- the objects there are now (ids above 65534 too), not every id: a few frames instead of 32
+	job = { lvl = lvl, ids = alife():object_ids(false, false), i = 1, n = 0,
+		per = math.max(1, ini_sys:r_float_ex(S, "sweep_ids") or 2048) }
 end
 
 -- new artefacts as after a surge: at once if we are on the level (its authority spawns them, coop_sync), else, if the

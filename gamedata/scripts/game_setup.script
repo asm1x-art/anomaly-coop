@@ -314,7 +314,7 @@ end
 function bar_medic_remove_stuff()
 	if not alife_storage_manager.get_state().duty_medic_fix then
 		alife_storage_manager.get_state().duty_medic_fix = true
-		for i=1,65534 do
+		for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 			local se = alife():object(i)
 			if se and (se:name() == 'bar_physic_object_mlr_0002' or se:name() == 'bar_physic_object_mlr_0003') then
 				alife():release(se)
@@ -329,7 +329,7 @@ end
 function darkscape_remove_physics_objects()
 	if not alife_storage_manager.get_state().darkscape_phys_fix then
 		alife_storage_manager.get_state().darkscape_phys_fix = true
-		for i=1,65534 do
+		for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 			local se = alife():object(i)
 			if se and (se:name() == 'ds_physic_destroyable_object_0046' or se:name() == 'ds_physic_object_0009' or se:name() == 'ds_physic_object_0010' or se:name() == 'ds_physic_object_0002') then
 				alife():release(se)
@@ -348,7 +348,7 @@ end
 function freedom_medic_fix()
 	if not alife_storage_manager.get_state().freedom_medic_fix then
 		alife_storage_manager.get_state().freedom_medic_fix = true
-		for i=1,65534 do
+		for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 			local se = alife():object(i)
 			if se then
 				if se:name() == 'mil_physic_object_0048' then
@@ -392,7 +392,7 @@ local function actor_on_first_update()
 	-- Release static items and mines
 	local sim = alife()
 	local boxes = {}
-	for i=1, 65534 do
+	for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se_obj = sim:object(i)
 		if se_obj then
 			local name = se_obj:name()
@@ -422,7 +422,7 @@ local function actor_on_first_update()
 	end
 	
 	-- Clear stashes
-	for i=1, 65534 do
+	for _, i in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se_obj = sim:object(i)
 		if se_obj then
 			local name = se_obj:name()

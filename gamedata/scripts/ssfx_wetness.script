@@ -33,17 +33,27 @@ local ssfx_wet_dist = 0
 -- Internal
 module_installed = true
 
+-- co-op (engine task 7): the console command when the value changed, else once a second (a preset or cfg_load
+-- may have set the console variable meanwhile); was every frame, also when dry
+local gloss_sent, gloss_sent_at = nil, 0
+
 local function update_rain()
 
 	if ssfx_gloss_auto then
 		Wetness_gloss = ssfx_gloss_min + (math.max(ssfx_gloss_auto_max - ssfx_gloss_min, 0) * level.rain_wetness())
 
-		get_console():execute("ssfx_gloss_factor " .. ( Wetness_gloss * 0.96 ) )
+		local now = time_global()
+		if Wetness_gloss ~= gloss_sent or now - gloss_sent_at >= 1000 then
+			gloss_sent, gloss_sent_at = Wetness_gloss, now
+			get_console():execute("ssfx_gloss_factor " .. ( Wetness_gloss * 0.96 ) )
+		end
 	end
 
 end
 
 local function apply_extra_settings()
+
+	gloss_sent = nil -- settings applied: send the gloss again next frame
 
 	-- Gloss
 	get_console():execute("ssfx_lightsetup_1 (".. ssfx_spec_int .. "," .. ssfx_spec_color .. ",0,0)" )

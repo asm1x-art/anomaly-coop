@@ -952,6 +952,7 @@ end
 
 -- Active online monsters registry to bypass expensive engine spatial queries
 local db_online_monsters = {}
+local lua_cpp_native = rawget(_G, "lua_cpp") -- engine helpers (task 7); nil on old engines
 
 function track_monsters_on_spawn(obj)
 	if IsMonster(obj) then
@@ -1020,6 +1021,12 @@ function anomaly_restrictor_update()
 					local cache_cam_limit_sqr = (150 + radius) * (150 + radius)
 					local radius_sqr = radius * radius
 
+					local native = lua_cpp_native
+					if native and native.alive_within_on then
+						-- the same loop in the engine ([lua_cpp] native_helpers)
+						native.alive_within(db_online_monsters, new_pos.x, new_pos.y, new_pos.z, radius_sqr,
+							cache_cam_pos.x, cache_cam_pos.y, cache_cam_pos.z, cache_cam_limit_sqr, anomaly_restrictor_db_v.entities)
+					else
 					for id, entity in pairs(db_online_monsters) do
 						if entity:alive() then
 							local pos = entity:position()
@@ -1029,6 +1036,7 @@ function anomaly_restrictor_update()
 								end
 							end
 						end
+					end
 					end
 				end
 

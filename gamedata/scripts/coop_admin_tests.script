@@ -160,7 +160,7 @@ local function shelter_rubble()
 		end
 		save_var(db.actor, var, nil)
 	end
-	for id = 1, 65534 do
+	for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 		local se = sim:object(id)
 		local section = se and se:section_name()
 		if section and (string.find(section, "^shelter_mound_") or string.find(section, "^shelter_rubble_")) then

@@ -426,7 +426,7 @@ local function racks_anew()
 	shelter.once("racks_parts", function()
 		shelter.set_state("racks_parts", true)
 		local sim, old = alife(), {}
-		for id = 1, 65534 do
+		for _, id in ipairs(alife():object_ids(false, false)) do -- every object but the actor, ids above 65534 too
 			local se = sim:object(id)
 			if se and se.parent_id == 65535 and string.find(se:section_name(), "^shelter_prop_rack_%d+$") then
 				old[#old + 1] = se

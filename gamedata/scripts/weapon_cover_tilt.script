@@ -20,6 +20,33 @@ local sqrt = math.sqrt
 local actor_weapon_lowered = game.actor_weapon_lowered
 
 local get_target_dist = level.get_target_dist
+
+-- co-op (engine task 7): system.ltx does not change while playing, so the section parameters this script reads
+-- every frame (hud, class, kind, fire_bone/fire_point...) are read from the engine once per section and key.
+-- Strings (0) and numbers (2) only, cached without the default, which is applied per call as SYS_GetParam does.
+local param_none = {}
+local param_cache = { [0] = {}, [2] = {} }
+local function SYS_GetParam(typ, sec, key, def)
+	local by_typ = sec and key and param_cache[typ]
+	if not by_typ then
+		return _G.SYS_GetParam(typ, sec, key, def)
+	end
+	local by_sec = by_typ[sec]
+	if not by_sec then
+		by_sec = {}
+		by_typ[sec] = by_sec
+	end
+	local v = by_sec[key]
+	if v == nil then
+		v = _G.SYS_GetParam(typ, sec, key)
+		if v == nil then v = param_none end
+		by_sec[key] = v
+	end
+	if v == param_none then
+		return def
+	end
+	return v
+end
 local get_target_obj = level.get_target_obj
 
 local current_weapon_sec = ""
