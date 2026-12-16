@@ -208,7 +208,7 @@ test('entity death is relayed to everyone except the sender', async () => {
     await a.next();
     await b.next();
 
-    const death = Buffer.concat([Buffer.from([0x39, 0x05]), Buffer.from('esc_wolf\0'), Buffer.from([0xff, 0xff])]);
+    const death = Buffer.concat([Buffer.from([0x39, 0x05, 0x01, 0x00]), Buffer.from('esc_wolf\0'), Buffer.from([0xff, 0xff, 0, 0])]);
     a.send(M.ENTITY_DEATH, death);
     const got = await b.next();
     assert.equal(got.type, M.ENTITY_DEATH);
@@ -226,9 +226,11 @@ test('entity death is relayed to everyone except the sender', async () => {
   }
 });
 
-function freeCounts(map) {
-  const b = Buffer.alloc(256 * 2);
-  for (const [block, count] of Object.entries(map)) b.writeUInt16LE(count, Number(block) * 2);
+// u16 block count, then u16 free ids per block
+function freeCounts(map, blocks = 256) {
+  const b = Buffer.alloc(2 + blocks * 2);
+  b.writeUInt16LE(blocks, 0);
+  for (const [block, count] of Object.entries(map)) b.writeUInt16LE(count, 2 + Number(block) * 2);
   return b;
 }
 
@@ -270,6 +272,21 @@ test('id blocks: most free unleased block, never shared, kept across reconnect',
   }
 });
 
+test('id blocks: a game with a wider id range ([object_ids] limit) gets blocks past 255', async () => {
+  const server = await startServer(options());
+  const { port } = server.address();
+  try {
+    const a = await connect(port);
+    a.send(M.HELLO, hello('artem'));
+    await a.next();
+    a.send(M.ID_BLOCK_REQUEST, freeCounts({ 3: 10, 300: 256 }, 1024));
+    assert.equal((await a.next()).payload.readUInt16LE(0), 300);
+    a.socket.destroy();
+  } finally {
+    server.close();
+  }
+});
+
 test('item, release and spawn events reach others prefixed with the sender id', async () => {
   const server = await startServer(options());
   const { port } = server.address();
@@ -281,14 +298,14 @@ test('item, release and spawn events reach others prefixed with the sender id', 
     const idA = (await a.next()).payload.readUInt32LE(0);
     await b.next();
 
-    const parent = Buffer.concat([Buffer.from([0x10, 0x27]), Buffer.from('medkit\0'), Buffer.from([2])]);
+    const parent = Buffer.concat([Buffer.from([0x10, 0x27, 0x01, 0x00]), Buffer.from('medkit\0'), Buffer.from([2])]);
     a.send(M.ITEM_PARENT, parent);
     const got = await b.next();
     assert.equal(got.type, M.ITEM_PARENT);
     assert.equal(got.payload.readUInt32LE(0), idA);
     assert.deepEqual(got.payload.subarray(4), parent);
 
-    const release = Buffer.concat([Buffer.from([0x10, 0x27]), Buffer.from('medkit\0')]);
+    const release = Buffer.concat([Buffer.from([0x10, 0x27, 0x01, 0x00]), Buffer.from('medkit\0')]);
     a.send(M.OBJECT_RELEASE, release);
     const rel = await b.next();
     assert.equal(rel.type, M.OBJECT_RELEASE);
@@ -815,8 +832,7 @@ test('world: on an empty server only the first claim may create it, free again w
 test('characters, leases and the world survive a server restart', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coop-test-'));
   let server = await startServer(options(dataDir));
-  const view = Buffer.alloc(512);
-  view.writeUInt16LE(100, 5 * 2);
+  const view = freeCounts({ 5: 100 });
   try {
     const a = await connect(server.address().port);
     a.send(M.HELLO, hello('artem'));

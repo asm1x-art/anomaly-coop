@@ -1,10 +1,11 @@
 // Wire format shared with the engine (src/xrGame/coop/coop_net.h):
 // u32 size | NET_Packet bytes (u16 type | payload), little-endian.
 
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28; // 28: 32-bit object ids (u32 wherever a message carries one)
 
-// engine id generator (xrServer::id_generator_type): ids 0..65534 in 256 blocks of 256
-export const ID_BLOCK_COUNT = 256;
+// engine id generator (xrServer::id_generator_type): blocks of 256 ids; the game says how many it uses (its
+// system.ltx [object_ids] limit), at most ID_BLOCK_MAX (OBJECT_ID_CAPACITY / 256)
+export const ID_BLOCK_MAX = 4096;
 export const NO_BLOCK = 0xffff;
 
 export const M = {
@@ -16,12 +17,12 @@ export const M = {
   ACTOR_STATE: 5, // c->s: stringZ level, vec3 position (f32 x, y, z), f32 yaw
   PEER_STATE: 6,  // s->c: u32 id, stringZ name, then ACTOR_STATE payload
   PEER_LEFT: 7,   // s->c: u32 id
-  ENTITY_DEATH: 8, // c->s->others: u16 object id, stringZ section, u16 killer id, where the body lies (vec3, u16, u32)
-  ID_BLOCK_REQUEST: 9, // c->s: u16 free ids per id block, for all ID_BLOCK_COUNT blocks
+  ENTITY_DEATH: 8, // c->s->others: u32 object id, stringZ section, u32 killer id, where the body lies (vec3, u16, u32)
+  ID_BLOCK_REQUEST: 9, // c->s: u16 block count (the game's), u16 free ids per id block for each
   ID_BLOCK_GRANT: 10,  // s->c: u16 block leased to this player, NO_BLOCK when none are left
   // world changes relayed with the sender's client id in front (s->c: u32 sender id, then the c->s payload)
-  ITEM_PARENT: 11,    // c->s: u16 item, stringZ section, u8 place (PLACE), place data
-  OBJECT_RELEASE: 12, // c->s: u16 object, stringZ section
+  ITEM_PARENT: 11,    // c->s: u32 item, stringZ section, u8 place (PLACE), place data
+  OBJECT_RELEASE: 12, // c->s: u32 object, stringZ section
   OBJECT_SPAWN: 13,   // c->s: u16 size, the engine's M_SPAWN packet for the new object
   OBJECT_STATE: 50,   // c->s: u16 size, M_SPAWN packet, u16 size, client data, stringZ Lua data: an item of the player's as it is now
   SCRIPT_EVENT: 14,   // c->s: stringZ name, stringZ payload (Lua-level state sync), relayed like the above
@@ -119,8 +120,8 @@ export const M = {
   TIME_SET: 63,       // c->s: u8 TIME_SET kind, then INIT: u64 game time, f32 factor (taken only while the server has
                       // no clock); JUMP: u32 ms forward; FACTOR: f32 (the sim master's only)
   // A player's exit save and their things going back (docs/coop/multiplayer.md «Сохранения»)
-  TAKEN: 64,          // c->s: where our actor took a thing from: u16 thing, stringZ its section, u8 TAKEN_FROM, then
-                      // OBJECT: u16 holder, stringZ its section; both: vec3 where, u16 game vertex, u32 level vertex,
+  TAKEN: 64,          // c->s: where our actor took a thing from: u32 thing, stringZ its section, u8 TAKEN_FROM, then
+                      // OBJECT: u32 holder, stringZ its section; both: vec3 where, u16 game vertex, u32 level vertex,
                       // stringZ level. Kept per character (storage.js taken); going back to a save, the ones taken
                       // since come after its things (SNAPSHOT_THINGS) and those things go back there
   SAVE_CHOICE: 65,    // s->c: as SAVES, after WELCOME and before WORLD_INFO, when the character has an exit save and

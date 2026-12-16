@@ -2,7 +2,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { EventEmitter } from 'node:events';
-import { M, REFUSED, ROLLBACK, LOAD, GROUP, GROUP_NOTE, GROUP_FLAG, PROTOCOL_VERSION, ID_BLOCK_COUNT, NO_BLOCK, CHUNK_SIZE, MAX_SAVES_LISTED,
+import { M, REFUSED, ROLLBACK, LOAD, GROUP, GROUP_NOTE, GROUP_FLAG, PROTOCOL_VERSION, ID_BLOCK_MAX, NO_BLOCK, CHUNK_SIZE, MAX_SAVES_LISTED,
   EXIT_SAVE_NAME, AUTO_SAVE_NAME, TIME_FLAG, TIME_SET, TIME_TICK_MS, encode, createDecoder, readStringZ, readStringsZ, stringZ, u16, u32 } from './protocol.js';
 import { openStorage, WORLD_FILES } from './storage.js';
 import { settingsText, FACTIONS } from './settings.js';
@@ -25,7 +25,7 @@ const PUBLIC_NEWS = 30; // the newest news in the public status
 export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', log = console.log, hostSecret = null,
   journalOverlapMs = 60000, autosaveMinutes = null, pauseWhenEmpty = false, adminPassword = null, builds = {},
   news: newsConfig = {}, adminLockMs = 5 * 60000, allowTests = false, language = 'rus', idleTimeoutMs = 0 } = {}) {
-  const storage = openStorage(dataDir);
+  const storage = openStorage(dataDir, log);
   // the world's important news, for the launchers (news.js)
   const news = createNews({ load: () => storage.loadNews(), save: (list) => storage.saveNews(list),
     types: newsConfig.types ?? DEFAULT_NEWS_TYPES, keep: newsConfig.keep ?? 50 });
@@ -46,7 +46,7 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
 
   const leaseBlock = (name, freeCounts) => {
     let best = -1;
-    for (let block = 0; block < ID_BLOCK_COUNT; block++) {
+    for (let block = 0; block < freeCounts.length; block++) {
       if (idLeases.has(block) || freeCounts[block] === 0) continue;
       if (best === -1 || freeCounts[block] > freeCounts[best]) best = block;
     }
@@ -875,8 +875,10 @@ tests=1` : ''));
           break;
         }
         case M.ID_BLOCK_REQUEST: {
+          // a game's blocks: its [object_ids] limit; one that sends fewer than the payload holds is cut to it
+          const count = payload.length >= 2 ? Math.min(payload.readUInt16LE(0), ID_BLOCK_MAX, (payload.length - 2) >> 1) : 0;
           const freeCounts = [];
-          for (let block = 0; block < ID_BLOCK_COUNT; block++) freeCounts.push(payload.readUInt16LE(block * 2));
+          for (let block = 0; block < count; block++) freeCounts.push(payload.readUInt16LE(2 + block * 2));
           const block = leaseBlock(client.name, freeCounts);
           if (block === -1) log(`[${id}] '${client.name}' asked for an id block, none left`);
           else log(`[${id}] '${client.name}' leased id block ${block} (${freeCounts[block]} free)`);
@@ -1161,9 +1163,9 @@ tests=1` : ''));
         case M.OBJECT_SPAWN:
         case M.OBJECT_STATE:
         case M.SCRIPT_EVENT:
-          if ((type === M.ITEM_PARENT || type === M.OBJECT_RELEASE) && payload.length >= 3) {
-            const item = payload.readUInt16LE(0);
-            const at = payload.indexOf(0, 2) + 1;
+          if ((type === M.ITEM_PARENT || type === M.OBJECT_RELEASE) && payload.length >= 5) {
+            const item = payload.readUInt32LE(0);
+            const at = payload.indexOf(0, 4) + 1;
             const taken = takes.get(item);
             if (type === M.ITEM_PARENT && at > 0 && payload[at] === PLACE_SENDER_ACTOR) {
               const now = Date.now();
