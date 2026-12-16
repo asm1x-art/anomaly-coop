@@ -151,6 +151,14 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - coop-server tests with made-up dates must fix every file time they depend on (`fs.utimesSync`): a file left at "now" sorted differently once the clock passed the made-up dates (crashes.test.js "crashes grouped").
 - ltx values lose their spaces (`step = console, save x` reads "savex"): a bot's console step takes the command and its argument as two values (`console, save, x`).
 - Save size and time: `tools/saves/bench.sh` (offline, the stand's game, scenario coop_bot_savebench), `tools/saves/scop.py` shows a save's parts and how many are new against another save.
+- `level.press_action`/`hold_action` take a DIK code (`bind_to_dik(key_bindings.kFWD)`), not an action id; walking needs `hold_action` every frame.
+- While the main menu is open `actor_on_update` does not run: a menu devcmd needs a hook on the main menu's `on_first_update` plus a wrapper of `UILoadDialog.Update`.
+- The game's load error window is `CUIMessageBoxEx` (not Win32 `#32770`): its OK can't be pressed without the mouse; hide it from Lua with `HideDialog`.
+- A headless game (MainWindowHandle 0) doesn't close with CloseMainWindow: post WM_CLOSE to all windows of its process.
+- `-cdb_cache` gives no gain on an NVMe PC (the tree is built in the background anyway).
+- The game's language is `[string_table] language` in `gamedata/configs/localization.ltx`.
+- The `[ai_mt_paths]` summary ("N differ") is printed only with `coop_debug 1`.
+- A death back to our own save goes through the same-level load (`Game:QuickLoad`) only when the world's save has its actor on our level: a world kept by a player's game (no host). With a host its ghost stands on fake_start, the load is a full reconnect, and the lost-things bug of 2026-12-16 never showed; reproduce such things without a host (a bot's `quit` uploads the world with its actor on its level).
 - Test clients open directly on the 2nd monitor with `vid_monitor <name>` in their user.ltx (`Auto` picks the monitor under the cursor).
 - Tests on the PC never move the system cursor or send global input (the player may be using the PC); test windows go to the 2nd monitor with `SetWindowPos(..., SWP_ASYNCWINDOWPOS)` and an explicit size.
 - Before adding game instances on the PC check the commit limit: a visible client with `texture_lod 0` takes ~9 GB private; `texture_lod 2` + `snd_cache_size 8` ~6.5 GB, then 2 clients + 2 bots fit on the PC.
