@@ -17,6 +17,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `weapons` — weapon pack plan (`docs/coop/weapons.md`), no code yet.
 - `rebalance` — hard-mode balance, no code yet.
 - `engine-rework` — integration of the engine tasks for one PC test (not in `coop`): linux-build, engine-ids32, engine-replication, engine-mt-alife, engine-lua-to-cpp, engine-null-render, engine-crash-reports, engine-mt-render merged in that order (protocol 30). engine-static-analysis comes later: `git merge --no-ff origin/engine-static-analysis`, only CLAUDE.md conflicts (keep both sides' lines); then rebuild with clang and check `xrPhysics/PHSimpleCharacter.cpp` (step-up test) on the PC.
+- `engine-release` — release candidate of the engine work (not in `coop`): engine-rework + engine-saves, engine-loading, engine-economy, engine-hands, engine-levels merged in that order (protocol 31, a new world). engine-static-analysis is not in it.
 
 ## Docs
 - Plans, design, progress and test orders live in Notion, "Документация проекта" (https://app.notion.com/p/40ed89dbf39d81f68103c6060dceae0b). It is private, in the project owner's workspace; agents with Notion access use it.
