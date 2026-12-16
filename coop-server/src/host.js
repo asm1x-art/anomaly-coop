@@ -34,8 +34,10 @@ export function startHost({ gameDir, exe, args = '', port, secret, events, log =
   const launch = () => {
     timer = null;
     gaveUp = false;
-    // on Linux the game runs through Wine; its display and prefix come from the environment (DISPLAY, WINEPREFIX)
-    const [cmd, cmdArgs] = process.platform === 'win32' ? [exePath, argv] : ['wine', [exePath, ...argv]];
+    // on Linux an .exe runs through Wine (display and prefix from the environment: DISPLAY, WINEPREFIX); anything
+    // else (a launch script that starts Wine itself, as on the live VPS) is run as it is
+    const viaWine = process.platform !== 'win32' && /\.exe$/i.test(exePath);
+    const [cmd, cmdArgs] = viaWine ? ['wine', [exePath, ...argv]] : [exePath, argv];
     child = spawn(cmd, cmdArgs, { cwd: path.dirname(exePath), stdio: 'ignore', windowsHide: true,
       env: { ...process.env, ALSOFT_DRIVERS: process.env.ALSOFT_DRIVERS || 'null' } });
     startedAt = Date.now();
