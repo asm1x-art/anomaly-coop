@@ -18,6 +18,7 @@
 #include "specific_character.h"
 #include "character_community.h"
 #include "monster_community.h"
+#include "../xrCore/load_timer.h"
 #include "character_rank.h"
 #include "character_reputation.h"
 
@@ -52,11 +53,20 @@ void init_game_globals()
 	{
 		//		CInfoPortion::InitInternal					();
 		//.		CEncyclopediaArticle::InitInternal			();
-		CPhraseDialog::InitInternal();
+		{
+			LOAD_TIMER("start: dialogs (xml ids)");
+			CPhraseDialog::InitInternal();
+		}
 		InventoryUtilities::CreateShaders();
 	};
-	CCharacterInfo::InitInternal();
-	CSpecificCharacter::InitInternal();
+	{
+		LOAD_TIMER("start: character profiles (xml ids)");
+		CCharacterInfo::InitInternal();
+	}
+	{
+		LOAD_TIMER("start: specific characters (xml ids)");
+		CSpecificCharacter::InitInternal();
+	}
 	CHARACTER_COMMUNITY::InitInternal();
 	CHARACTER_RANK::InitInternal();
 	CHARACTER_REPUTATION::InitInternal();

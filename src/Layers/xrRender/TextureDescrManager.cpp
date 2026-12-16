@@ -4,6 +4,7 @@
 #include "ETextureParams.h"
 #include "profiler.h"
 #include "../../xrCore/xr_ini.h"
+#include "../../xrCore/load_timer.h"
 
 // eye-params
 float r__dtex_range = 50;
@@ -159,6 +160,7 @@ void CTextureDescrMngr::LoadLTX(LPCSTR initial, map_TD& s_texture_details)
 
 void CTextureDescrMngr::Load()
 {
+	LOAD_TIMER("start: texture descriptions (.thm, .ltx)");
 	LoadTHM("$game_textures$", m_texture_details, m_detail_scalers);
 	LoadTHM("$level$", m_texture_details, m_detail_scalers);
 	LoadLTX("$game_textures$", m_texture_details);

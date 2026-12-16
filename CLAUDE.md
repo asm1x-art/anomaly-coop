@@ -69,6 +69,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Join race: WELCOME can come before the main menu exists (logo video); `coop_on_character_needed` then waits for the menu's first update (`modxml_coop_menu.script`), otherwise nobody asks again and the client stays in the menu.
 - Headless games (`-null_render`, `-coop_host`) never clip the cursor or take the focus (`xr_clip_cursor`, device.h): a hidden 640x480 window trapped the player's cursor.
 - `coop.clock()` is a double of game ms (~6.4e13): Anomaly's `printf` with `%d` shows it as a negative 32-bit number; format it with `string.format("%.0f")`.
+- `Memory.mem_usage()` and `stat_memory` walk the whole heap under its lock: 0.2-0.6 s each with a level loaded (more under Wine). Never put them on a load/save path; loading prints them only with `load_mem_stats 1` (task 12).
+- `CXml::Load` expands `#include` text per load and reuses each include's text within that load (character_desc_general.xml: 42000 includes). Anything that makes an include's expansion depend on more than its name (path, CXml state) must drop that cache. DXML (`_G.COnXmlRead`) then parses each XML again in Lua: main menu ~4 s of the start.
+- `src/xrServerEntities/xml_str_id_loader.h` is UTF-8 (most engine sources are cp1251/ASCII): edit it as UTF-8.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
@@ -139,6 +142,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Loading an incompatible save exits the game after OK: never in automated runs.
 - An empty world is seeded without clicks via `-coop_connect` plus a bot `save` step (`-coop_bot`); a test copy of the game without copying db\ points `$arch_dir$` in fsgame.ltx at the original.
 - Bots on the stand: `[coop_bot_death]` dies once (`die` step: back to its own save, the world again, things put back) and goes on walking and travelling.
+- Loading times (task 12): `tools/loading/bench.sh <tag> <exe> [cold] [args]` loads the Cordon save `bench_esc` offline under Wine with `-null_render` and plays `[coop_bot_loadbench]` (Cordon -> Garbage -> Cordon); `report.py` splits the log by stage. Null render has no texture/shader/GPU work: that part is measured on the PC only. Run-to-run spread ~0.5 s.
+- `log_timestamps 1` applies only once user.ltx is read: earlier start lines have no time; time them with `LOAD_TIMER`.
+- perf under Wine: the exe has no symbols for perf, use the lld `.map` (`tools/loading/perf_stages.py`). `perf record -k realtime` fails with tracepoints ("wrong clockid"): use `-k monotonic`. A root perf.data needs `sudo perf script -f`. Stop perf by its pid: `pkill -f "perf record ..."` matches its own sudo/shell and breaks the run.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.

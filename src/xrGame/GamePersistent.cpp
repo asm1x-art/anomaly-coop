@@ -8,6 +8,7 @@
 #include "../xrEngine/gamemtllib.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "profiler.h"
+#include "../xrCore/load_timer.h"
 #include "MainMenu.h"
 #include "script_wallmarks_manager.h"
 #include "UICursor.h"
@@ -159,11 +160,23 @@ extern void init_game_globals();
 void CGamePersistent::OnAppStart()
 {
 	// load game materials
-	GMLib.Load();
-	init_game_globals();
-	__super::OnAppStart();
-	m_pUI_core = xr_new<ui_core>();
-	m_pMainMenu = xr_new<CMainMenu>();
+	{
+		LOAD_TIMER("start: game materials");
+		GMLib.Load();
+	}
+	{
+		LOAD_TIMER("start: game globals (dialogs, characters, communities)");
+		init_game_globals();
+	}
+	{
+		LOAD_TIMER("start: weathers and texture prefetch list");
+		__super::OnAppStart();
+	}
+	{
+		LOAD_TIMER("start: UI core and main menu");
+		m_pUI_core = xr_new<ui_core>();
+		m_pMainMenu = xr_new<CMainMenu>();
+	}
 	m_pWallmarksManager = xr_new<ScriptWallmarksManager>();
 }
 

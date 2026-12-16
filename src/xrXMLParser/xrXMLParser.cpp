@@ -21,7 +21,39 @@ void CXml::ClearInternal()
 	m_Doc.Clear();
 }
 
-void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
+// The text an include expands to, by the name it was opened with, for one top-level Load: the same files are
+// included over and over (character_desc_general.xml: 42000 includes of a few dozen files, each opened from its
+// archive and read line by line again, 7 s of the game's start). Within one Load the path and the CXml are the same,
+// so an include always expands to the same text.
+using xml_include_cache = xr_map<xr_string, xr_string>;
+
+void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml, xml_include_cache* cache = nullptr);
+
+// false: no such file
+static bool ParseInclude(LPCSTR path, CMemoryWriter& W, LPCSTR name, CXml* xml, xml_include_cache* cache)
+{
+	if (cache)
+	{
+		auto it = cache->find(name);
+		if (it != cache->end())
+		{
+			if (!it->second.empty())
+				W.w(it->second.data(), u32(it->second.size()));
+			return true;
+		}
+	}
+	IReader* I = FS.r_open(path, name);
+	if (!I)
+		return false;
+	const u32 from = W.tell();
+	ParseFile(path, W, I, xml, cache);
+	FS.r_close(I);
+	if (cache)
+		(*cache)[name].assign((const char*)W.pointer() + from, W.tell() - from);
+	return true;
+}
+
+void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml, xml_include_cache* cache)
 {
 	string4096 str;
 
@@ -34,8 +66,6 @@ void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
 			string256 inc_name;
 			if (_GetItem(str, 1, inc_name, '"'))
 			{
-				IReader* I = NULL;
-
 				if (strstr(inc_name, "*.xml"))
 				{
 					FS_FileSet fset;
@@ -51,55 +81,40 @@ void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
 							string_path buff;
 							strconcat(sizeof(buff), buff, "ui\\", fn.c_str());
 
-							I = FS.r_open(path, buff);
-
-							if (!I)
+							if (!ParseInclude(path, W, buff, xml, cache))
 							{
 								string1024 str;
 								xr_sprintf(str, "XML file[%s] parsing failed. Can't find include file:[%s]", path, inc_name);
 								R_ASSERT2(false, str);
 							}
-
-							ParseFile(path, W, I, xml);
-							FS.r_close(I);
 						}
 						else
 						{
-							I = FS.r_open(path, it->name.c_str());
-
-							if (!I)
+							if (!ParseInclude(path, W, it->name.c_str(), xml, cache))
 							{
 								string1024 str;
 								xr_sprintf(str, "XML file[%s] parsing failed. Can't find include file:[%s]", path, inc_name);
 								R_ASSERT2(false, str);
 							}
-
-							ParseFile(path, W, I, xml);
-							FS.r_close(I);
 						}
 					}
 				}
-				else if (inc_name == strstr(inc_name, "ui\\"))
+				else
 				{
-					shared_str fn = xml->correct_file_name("ui", strchr(inc_name, '\\') + 1);
-					string_path buff;
-					strconcat(sizeof(buff), buff, "ui\\", fn.c_str());
-					I = FS.r_open(path, buff);
-				}
-
-				if (!strstr(inc_name, "*.xml"))
-				{
-					if (!I)
-						I = FS.r_open(path, inc_name);
-
-					if (!I)
+					bool done = false;
+					if (inc_name == strstr(inc_name, "ui\\"))
+					{
+						shared_str fn = xml->correct_file_name("ui", strchr(inc_name, '\\') + 1);
+						string_path buff;
+						strconcat(sizeof(buff), buff, "ui\\", fn.c_str());
+						done = ParseInclude(path, W, buff, xml, cache);
+					}
+					if (!done && !ParseInclude(path, W, inc_name, xml, cache))
 					{
 						string1024 str;
 						xr_sprintf(str, "XML file[%s] parsing failed. Can't find include file:[%s]", path, inc_name);
 						R_ASSERT2(false, str);
 					}
-					ParseFile(path, W, I, xml);
-					FS.r_close(I);
 				}
 			}
 		}
@@ -127,7 +142,8 @@ void CXml::Load(LPCSTR path, LPCSTR xml_filename)
 	R_ASSERT2(F, xml_filename);
 
 	CMemoryWriter W;
-	ParseFile(path, W, F, this);
+	xml_include_cache cache;
+	ParseFile(path, W, F, this, &cache);
 	W.w_stringZ("");
 	FS.r_close(F);
 

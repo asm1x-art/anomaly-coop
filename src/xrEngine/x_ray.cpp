@@ -30,6 +30,7 @@
 #include <unicode\ucnv.h>
 #include <discord\discord.h>
 #include "../xrCore/profiler.h"
+#include "../xrCore/load_timer.h"
 
 #include "xrSash.h"
 #include "MonitorList.h"
@@ -686,20 +687,38 @@ void Startup()
 	g_coop_headless = !!strstr(Core.Params, "-coop_host ") || g_null_render;
 
 	// Initialize APP
-	Device.Create();
+	{
+		LOAD_TIMER("start: device and renderer (shaders, texture descriptions)");
+		Device.Create();
+	}
 
-	LALib.OnCreate();
-	pApp = xr_new<CApplication>();
-	g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
+	{
+		LOAD_TIMER("start: light animations");
+		LALib.OnCreate();
+	}
+	{
+		LOAD_TIMER("start: application");
+		pApp = xr_new<CApplication>();
+	}
+	{
+		LOAD_TIMER("start: game persistent");
+		g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
+	}
 	g_SpatialSpace = xr_new<ISpatial_DB>();
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 
 	// Destroy LOGO
-	DestroyWindow(logoWindow);
+	{
+		LOAD_TIMER("start: logo window closed");
+		DestroyWindow(logoWindow);
+	}
 	logoWindow = NULL;
 
 	//Discord Rich Presence - Rezy
-	Init_Discord();
+	{
+		LOAD_TIMER("start: Discord");
+		Init_Discord();
+	}
 
 	//Reshade
 	use_reshade = init_reshade();
@@ -710,7 +729,6 @@ void Startup()
 
 	// Main cycle
 	Msg("* [x-ray]: Starting Main Loop");
-	Memory.mem_usage();
 
 	Device.Run();
 
@@ -1245,7 +1263,8 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 		//. InitInput ( );
 		Engine.External.Initialize();
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+			Console->Execute("stat_memory");
 
 		Startup();
 		Core._destroy();
@@ -1588,8 +1607,11 @@ void CApplication::LoadEnd()
 	if (0 == ll_dwReference)
 	{
 		Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
-		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+		{
+			Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
+			Console->Execute("stat_memory");
+		}
 		g_appLoaded = TRUE;
 		// DUMP_PHASE;
 	}
@@ -1643,7 +1665,8 @@ void CApplication::LoadStage()
 	VERIFY(ll_dwReference);
 	Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
 	phase_timer.Start();
-	Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
+	if (g_load_mem_stats)
+		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
 
 	if (g_pGamePersistent->GameType() == 1 && !xr_strcmp(g_pGamePersistent->m_game_params.m_alife, "alife"))
 		max_load_stage = 17;

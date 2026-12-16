@@ -1157,7 +1157,8 @@ public:
 			return;
 		}
 
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+			Console->Execute("stat_memory");
 
 		string_path S, S1;
 		S[0] = 0;
@@ -1280,7 +1281,8 @@ public:
 		if (MainMenu()->IsActive())
 			MainMenu()->Activate(false);
 
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+			Console->Execute("stat_memory");
 
 		if (Device.Paused())
 			Device.Pause(FALSE, TRUE, TRUE, "CCC_ALifeLoadFrom");
@@ -3363,6 +3365,7 @@ void CCC_RegisterCommands()
 
 	// Timestamps in log
 	CMD4(CCC_Integer, "log_timestamps", &logTimestamps, 0, 1);
+	CMD4(CCC_Integer, "load_mem_stats", &g_load_mem_stats, 0, 1); // heap size in the loading/save log (slow)
 
 	// Freelook
 	CMD4(CCC_Float, "freelook_cam_limit", &f_Freelook_cam_limit, 0.f, PI);

@@ -153,6 +153,7 @@ void CSXML_IdToIndex::InitInternal()
 	string_path xml_file;
 	int count = _GetItemCount(file_str);
 	int index = 0;
+	xr_set<const void*> ids; // the ids so far, as their shared strings
 	for (int it = 0; it < count; ++it)
 	{
 		_GetItem(file_str, it, xml_file);
@@ -164,29 +165,27 @@ void CSXML_IdToIndex::InitInternal()
 		uiXml->Load(CONFIG_PATH, "gameplay", xml_file_full.c_str());
 
 		//общий список
-		int items_num = uiXml->GetNodesNum(uiXml->GetRoot(), tag_name);
+		XML_NODE* root = uiXml->GetRoot();
+		int items_num = uiXml->GetNodesNum(root, tag_name);
 
-		for (int i = 0; i < items_num; ++i)
+		// The items are walked node by node and their ids checked for duplicates in a set: reading item i by its index
+		// walked i nodes, and the check compared with every earlier id, a shared_str made for each comparison (both
+		// quadratic: ~8 s of the game's start went to the specific characters).
+		XML_NODE* node = items_num ? uiXml->NavigateToNode(root, tag_name, 0) : NULL;
+		for (int i = 0; i < items_num; ++i, node = root->IterateChildren(tag_name, node))
 		{
-			LPCSTR item_name = uiXml->ReadAttrib(uiXml->GetRoot(), tag_name, i, "id", NULL);
+			LPCSTR item_name = uiXml->ReadAttrib(node, "id", NULL);
 
 			string256 buf;
 			xr_sprintf(buf, "id for item don't set, number %d in %s", i, xml_file);
 			R_ASSERT2(item_name, buf);
 
-
-			//проверетить ID на уникальность
-			T_VECTOR::iterator t_it = m_pItemDataVector->begin();
-			for (; m_pItemDataVector->end() != t_it; ++t_it)
-			{
-				if (shared_str((*t_it).id) == shared_str(item_name))
-					break;
-			}
-
-			R_ASSERT3(m_pItemDataVector->end() == t_it, "duplicate item id", item_name);
+			shared_str id = item_name;
+			const bool unique = ids.insert(id._get()).second;
+			R_ASSERT3(unique, "duplicate item id", item_name);
 
 			ITEM_DATA data;
-			data.id = item_name;
+			data.id = id;
 			data.index = index;
 			data.pos_in_file = i;
 			//.				data.file_name		= xml_file;

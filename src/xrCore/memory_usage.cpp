@@ -37,6 +37,8 @@ XRCORE_API void log_vminfo()
 	);
 }
 
+XRCORE_API int g_load_mem_stats = 0;
+
 size_t xrMemory::mem_usage()
 {
 	// _heapwalk does not lock the heap between its steps: a block another thread frees under the walk (a level's

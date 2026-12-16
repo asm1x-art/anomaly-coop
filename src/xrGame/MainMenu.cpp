@@ -234,7 +234,8 @@ void CMainMenu::Activate(bool bActivate)
 		};
 		Device.seqRender.Add(this, 4); // 1-console 2-cursor 3-tutorial
 
-		Console->Execute("stat_memory");
+		if (g_load_mem_stats)
+			Console->Execute("stat_memory");
 	}
 	else
 	{

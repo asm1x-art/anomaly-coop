@@ -911,12 +911,7 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 
 		// Get contents of the script file and split by lines
 		std::vector<std::string> tokens;
-		std::string temp;
-		while (!l_tpFileReader->eof())
-		{
-			char c = l_tpFileReader->r_u8();
-			temp += c;
-		}
+		std::string temp(static_cast<const char*>(l_tpFileReader->pointer()), size_t(l_tpFileReader->length()));
 
 		std::stringstream stringStream(temp);
 		std::string line;
@@ -932,6 +927,12 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			Msg("%s", u);
 		}*/
 
+		// compiled once: a std::regex built per line cost ~0.5 s of every script load (17 scripts, ~20000 lines)
+		static const std::regex re_local_function(R"((^local)([\t ]+)(function)([\t ]+)([_a-zA-Z].*)([\t ]*)(\(.*$))");
+		static const std::regex re_local(R"((^local)([\t ]+)(.*))");
+		static const std::regex re_comment(R"((.*)--.*)");
+		static const std::regex re_comment_split(R"((.*)(--.*))");
+
 		for (auto& s : tokens) {
 
 			//Msg("%s", s.c_str());
@@ -940,12 +941,12 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			if (s.empty()) {
 				continue;
 			}
-
-			std::regex pattern;
+			if (s.compare(0, 5, "local") != 0) {
+				continue; // both patterns below start with ^local
+			}
 
 			//local function x(a,b,c)
-			pattern = std::regex(R"((^local)([\t ]+)(function)([\t ]+)([_a-zA-Z].*)([\t ]*)(\(.*$))");
-			if (unlocalRegex(unlocals, s, pattern, 5, "$3$4$5$6$7")) {
+			if (unlocalRegex(unlocals, s, re_local_function, 5, "$3$4$5$6$7")) {
 				unlocalPerformed = true;
 				continue;
 			}
@@ -954,14 +955,14 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 			//local a
 			//local a,b,c = ... (if one of a,b,c is in unlocalizers list - all of them will be unlocalized)
 			//local x; local y; - unsupported yet
-			pattern = std::regex(R"((^local)([\t ]+)(.*))");
+			const std::regex& pattern = re_local;
 			if (std::regex_match(s, pattern)) {
 				std::smatch match;
 				std::regex_search(s, match, pattern);
 				std::string m = match[3];
 
 				// strip comments
-				std::regex r = std::regex(R"((.*)--.*)");
+				const std::regex& r = re_comment;
 				if (std::regex_match(m, r)) {
 					//Msg("found comments\n");
 					std::smatch noncomments;
@@ -982,7 +983,7 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 						if (!hasValue) {
 
 							// strip comments
-							std::regex r = std::regex(R"((.*)(--.*))");
+							const std::regex& r = re_comment_split;
 							if (std::regex_match(s, r)) {
 								//Msg("found comments\n");
 								std::smatch noncomments;
@@ -1143,23 +1144,16 @@ bool CScriptStorage::namespace_loaded(LPCSTR N, bool remove_from_stack)
 
 bool CScriptStorage::object(LPCSTR identifier, int type)
 {
+	// The table on the stack top is looked up by key (it was a walk over all its keys, compared as strings: every
+	// functor the engine takes from a script, e.g. a callback for each object as a level goes, went through all of _G
+	// or a module). Raw access, as lua_next was; the table is popped as before.
 	int start = lua_gettop(lua());
-	lua_pushnil(lua());
-	while (lua_next(lua(), -2))
-	{
-		if ((lua_type(lua(), -1) == type) && !xr_strcmp(identifier, lua_tostring(lua(), -2)))
-		{
-			VERIFY(lua_gettop(lua()) >= 3);
-			lua_pop(lua(), 3);
-			VERIFY(lua_gettop(lua()) == start - 1);
-			return (true);
-		}
-		lua_pop(lua(), 1);
-	}
-	VERIFY(lua_gettop(lua()) >= 1);
-	lua_pop(lua(), 1);
+	lua_pushstring(lua(), identifier);
+	lua_rawget(lua(), -2);
+	const bool found = lua_type(lua(), -1) == type;
+	lua_pop(lua(), 2);
 	VERIFY(lua_gettop(lua()) == start - 1);
-	return (false);
+	return (found);
 }
 
 bool CScriptStorage::object(LPCSTR namespace_name, LPCSTR identifier, int type)

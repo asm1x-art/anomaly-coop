@@ -167,4 +167,9 @@ extern BOOL mem_initialized;
 XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed);
 XRCORE_API void log_vminfo();
 
+// load_mem_stats 1: the loading stages, a save, the main menu and the file system log the heap's size ("phase cmem",
+// stat_memory). Off by default: each figure is a walk over the whole heap under its lock, 0.2-0.6 s with a level
+// loaded, ~20 of them per level load. `stat_memory` typed in the console still reports.
+extern XRCORE_API int g_load_mem_stats;
+
 #endif // xrMemoryH
