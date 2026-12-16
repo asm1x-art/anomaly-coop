@@ -134,10 +134,10 @@ export function openSymbols(dir, { symbolizer = 'llvm-symbolizer', undname = nul
       return images.get(exe);
     },
 
-    // rvas of one module -> [{ function, file, line, inlined: [outer functions] } | null]
+    // rvas of one module -> [{ function, file, line, inlined: [functions inlined there, innermost first] } | null]
     async lookup(module, rvas) {
       const { exe, pdb, map } = store.find(module);
-      if (pdb && (await tool(symbolizer))) {
+      if (exe && pdb && (await tool(symbolizer))) {
         const found = await symbolize(exe, pdb, rvas);
         if (found) return found;
       }
@@ -146,32 +146,52 @@ export function openSymbols(dir, { symbolizer = 'llvm-symbolizer', undname = nul
     },
   };
 
-  // llvm-symbolizer finds a PDB at the path the exe names, or else next to the exe: a folder with both is made
+  // llvm-symbolizer opens the PDB at the path the exe names (the build machine's: X:\...\AnomalyDX11.pdb), or a
+  // name without folders next to the exe. So it gets a copy of the exe that names the PDB without folders, in a
+  // folder of the store's with the PDB linked in under that name: <exe dir>/symbolizer/
+  const prepared = (exe, pdb) => {
+    const at = path.join(path.dirname(exe), 'symbolizer');
+    const copy = path.join(at, path.basename(exe));
+    const link = path.join(at, path.basename(pdb));
+    if (fs.existsSync(copy) && fs.existsSync(link)) return copy;
+    const data = Buffer.from(fs.readFileSync(exe));
+    const record = readPe(data).pdb;
+    if (!record?.nameAt) return null;
+    const name = Buffer.from(path.basename(pdb) + '\0', 'utf8');
+    if (name.length > record.nameRoom) return null;
+    data.fill(0, record.nameAt, record.nameAt + record.nameRoom);
+    name.copy(data, record.nameAt);
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(copy, data);
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(path.resolve(pdb), link);
+    return copy;
+  };
+
   const symbolize = async (exe, pdb, rvas) => {
-    const work = fs.mkdtempSync(path.join(dir, '.sym-'));
+    let obj;
     try {
-      const exeName = exe ? path.basename(exe) : null;
-      const at = exe ? path.join(work, exeName) : null;
-      if (exe) fs.symlinkSync(path.resolve(exe), at);
-      fs.symlinkSync(path.resolve(pdb), path.join(work, path.basename(pdb)));
-      const obj = at ?? path.join(work, path.basename(pdb));
-      const r = await run(symbolizer, [`--obj=${obj}`, '--relative-address', '--output-style=JSON', '--inlines', '--demangle'],
-        rvas.map((rva) => '0x' + hex(rva)).join('\n') + '\n');
-      if (r.status !== 0) {
-        log(`symbols: ${symbolizer} failed: ${r.stderr || r.error?.message}`);
-        return null;
-      }
-      const out = r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
-      return rvas.map((rva, i) => {
-        const symbols = (out[i]?.Symbol ?? []).filter((s) => s.FunctionName && s.FunctionName !== '??');
-        if (!symbols.length) return null;
-        const s = symbols[0];
-        return { function: s.FunctionName, file: shortPath(s.FileName), line: s.Line || null,
-          inlined: symbols.slice(1).map((o) => o.FunctionName) };
-      });
-    } finally {
-      fs.rmSync(work, { recursive: true, force: true });
+      obj = prepared(exe, pdb);
+    } catch (e) {
+      log(`symbols: ${exe}: ${e.message}`);
     }
+    if (!obj) return null;
+    const r = await run(symbolizer, [`--obj=${obj}`, '--relative-address', '--output-style=JSON', '--inlines', '--demangle'],
+      rvas.map((rva) => '0x' + hex(rva)).join('\n') + '\n');
+    const out = r.status === 0 ? r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+    const error = r.status !== 0 ? r.stderr || r.error?.message : out.find((o) => o.Error)?.Error?.Message;
+    if (error) {
+      log(`symbols: ${symbolizer}: ${error}`);
+      return null;
+    }
+    return rvas.map((rva, i) => {
+      const symbols = (out[i]?.Symbol ?? []).filter((x) => x.FunctionName && x.FunctionName !== '??');
+      if (!symbols.length) return null;
+      // the function the code is in (the outermost), the place in the source of the innermost inlined one
+      const s = symbols[0];
+      return { function: symbols.at(-1).FunctionName, file: shortPath(s.FileName), line: s.Line || null,
+        inlined: symbols.slice(0, -1).map((o) => o.FunctionName) };
+    });
   };
 
   const fromMap = async (file, rvas) => {

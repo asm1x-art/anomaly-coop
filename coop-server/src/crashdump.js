@@ -50,7 +50,8 @@ export function readCodeView(buf, at, size) {
   const age = buf.readUInt32LE(at + 20);
   const end = buf.indexOf(0, at + 24);
   const name = buf.toString('utf8', at + 24, end < 0 || end > at + size ? at + size : end);
-  return { guid, age, name, key: guid + hex(age).toUpperCase() };
+  // nameAt, nameRoom: where the name is in buf and the bytes it may take (symbols.js names the PDB anew)
+  return { guid, age, name, key: guid + hex(age).toUpperCase(), nameAt: at + 24, nameRoom: size - 24 };
 }
 
 // the base name of a Windows or Linux path

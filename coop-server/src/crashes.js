@@ -209,7 +209,7 @@ export function formatGroup(g, { frames = 12 } = {}) {
     `  игроки: ${g.players.join(', ')} · сборки: ${g.builds.map((b) => b.slice(0, 8)).join(', ') || '?'} · ${when(g.first)} … ${when(g.last)}`];
   for (const f of g.frames.slice(0, frames)) {
     const where = f.function ? `!${f.function}${f.file ? ` (${f.file}${f.line ? ':' + f.line : ''})` : ''}` : f.rva !== null ? `+0x${hex(f.rva)}` : ` ${f.address}`;
-    lines.push(`    ${f.module ?? '?'}${where}${f.how === 'scan' ? ' ?' : ''}${f.inlined?.length ? ` [встроено в ${f.inlined.at(-1)}]` : ''}`);
+    lines.push(`    ${f.module ?? '?'}${where}${f.how === 'scan' ? ' ?' : ''}${f.inlined?.length ? ` [встроена ${f.inlined[0]}]` : ''}`);
   }
   if (g.frames.length > frames) lines.push(`    … ещё ${g.frames.length - frames}`);
   return lines.join('\n');
