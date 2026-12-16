@@ -1,0 +1,120 @@
+; First-person hands, procedural layer over the HUD hand animations (engine: src/xrGame/player_hud_hands.cpp).
+; Edit during a test and run hud_hands_reload in the console. Switches (saved in user.ltx): hud_hands_twist,
+; hud_hands_fingers, hud_hands_finger_life. Without this file the layer is off. Angles in degrees.
+; Numbers marked "data" come from the game's own animations: tools/hands (analyze_twist.py, gen_curl.py, flex_stats.py).
+
+[hud_hands]
+; --- forearm twist: the wrist's roll about the forearm, from the bind pose, is shared with l/r_forearm_twist.
+; Where the animation already gives the twist bone a share inside [min, max] of the hand's roll nothing changes;
+; below or above it is brought to the edge. Data: the animators' median share is 0.50 (left) / 0.51 (right), a
+; quarter of the motions where the wrist rolls >20 deg give it under 0.25 (candy-wrapped forearm).
+twist_share_min        = 0.4
+twist_share_max        = 0.8
+; near +-180 deg of roll its sign is undefined: the correction fades out between these and the animation's own
+; twist stays (data: under 1% of frames beyond 150 deg)
+twist_fade_start       = 150
+twist_fade_end         = 175
+twist_weight           = 1.0
+
+; --- finger poses: [hud_hands_pose_<name>] blended over the animation by [hud_hands_rules] or hud_hands_pose
+pose_blend_time        = 0.25          ; s to fade a pose fully in or out
+
+; --- finger life: each finger lags behind its base's acceleration (damped spring), base/middle/tip share it.
+; Data: finger base acceleration in the hand animations p90 5 m/s2, p99 31 m/s2; with these numbers the base joint
+; lags under 0.4 deg in 90% of frames, under 4 deg in 99%, never past 8 (harness, 162 motions).
+life_gain              = 1.0
+life_frequency         = 5             ; Hz
+life_damping           = 0.5           ; 1 = no overshoot
+life_max               = 8             ; soft limit
+life_joint_share       = 1.0, 0.7, 0.5
+life_speed_max         = 4             ; m/s: faster is a jump (motion switch), the spring starts over
+; a finger holding something does not wobble: the spring fades out as the finger's base joint goes from the open
+; pose's flex to the grip pose's (the trigger finger and fingers around a grip stay put)
+life_open_pose         = relaxed
+life_grip_pose         = grip
+finger_length          = 0.08          ; m
+
+; --- flex limits from the bind pose (base, middle, tip). Only what this layer adds is held inside them; an
+; animation already outside is not pushed further. Data: p05..p95 of the animations lies inside.
+limits_finger_lo       = -40, -30, -60
+limits_finger_hi       = 85, 95, 70
+limits_thumb_lo        = -20, -20, -40
+limits_thumb_hi        = 50, 60, 60
+
+[hud_hands_rules]
+; <motion name mask> = <l|r|lr>, <pose>, <weight 0..1>; masks use * and ?, the longest matching mask wins per side.
+; The dominant motion of each hands model is matched when it changes. None by default; examples:
+;*_idle*               = l, relaxed, 0.5
+;*detector*            = l, grip, 0.7
+
+[hud_hands_curl]
+; flex axis of every finger joint in its own frame, positive = toward the palm (data: gen_curl.py; all 186
+; wpn_hand_* models share one skeleton)
+bip01_l_finger1      = 0, 0, 1
+bip01_l_finger11     = 0, 0, 1
+bip01_l_finger12     = -0.209, -0.976, -0.054
+bip01_l_finger2      = 0, 0, 1
+bip01_l_finger21     = 0, 0, 1
+bip01_l_finger22     = -0.207, -0.868, 0.452
+bip01_l_finger3      = 0, 0, 1
+bip01_l_finger31     = 0, 0, 1
+bip01_l_finger32     = 0, 0, 1
+bip01_l_finger4      = 0, 0, 1
+bip01_l_finger41     = 0, 0, 1
+bip01_l_finger42     = 0, 0, 1
+l_finger0            = 0.658, -0.221, 0.72
+l_finger01           = 0.885, -0.465, -0.025
+l_finger02           = -0.219, 0.073, -0.973
+bip01_r_finger1      = 0, 0, 1
+bip01_r_finger11     = 0, 0, -1
+bip01_r_finger12     = 0, 0, -1
+bip01_r_finger2      = 0, 0, 1
+bip01_r_finger21     = 0, 0, -1
+bip01_r_finger22     = 0, 0, -1
+bip01_r_finger3      = 0, 0, 1
+bip01_r_finger31     = 0, 0, -1
+bip01_r_finger32     = 0, 0, -1
+bip01_r_finger4      = 0, 0, 1
+bip01_r_finger41     = 0, 0, -1
+bip01_r_finger42     = 0, 0, -1
+r_finger0            = -0.76, -0.289, 0.582
+r_finger01           = -0.08, -0.135, -0.988
+r_finger02           = -0.06, -0.096, -0.994
+
+; poses: flex of base, middle, tip joint per finger from the bind pose (data: flex_stats.py; relaxed = p25 of
+; base and middle with the median tip, grip = p75, fist = p95 of all animation frames)
+[hud_hands_pose_relaxed]
+l_thumb   = 9, 0, 13
+l_index   = -21, -2, 13
+l_middle  = 4, 17, -8
+l_ring    = 7, 17, -2
+l_little  = 16, 10, -16
+r_thumb   = 1, 8, 15
+r_index   = -22, -17, 8
+r_middle  = 24, 42, 2
+r_ring    = 24, 40, 3
+r_little  = 29, 39, -17
+
+[hud_hands_pose_grip]
+l_thumb   = 25, 18, 20
+l_index   = 10, 18, 22
+l_middle  = 36, 39, 9
+l_ring    = 44, 45, 9
+l_little  = 56, 43, 0
+r_thumb   = 7, 16, 23
+r_index   = -7, 6, 21
+r_middle  = 56, 57, 14
+r_ring    = 50, 58, 14
+r_little  = 53, 62, -2
+
+[hud_hands_pose_fist]
+l_thumb   = 37, 42, 34
+l_index   = 37, 31, 53
+l_middle  = 54, 54, 35
+l_ring    = 58, 63, 39
+l_little  = 70, 64, 24
+r_thumb   = 15, 29, 42
+r_index   = 12, 32, 29
+r_middle  = 66, 60, 33
+r_ring    = 65, 60, 30
+r_little  = 72, 70, 21

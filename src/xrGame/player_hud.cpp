@@ -11,6 +11,7 @@
 #include "weapon.h"
 #include "script_attachment_manager.h"
 #include "../xrEngine/CameraBase.h"
+#include "player_hud_hands.h"
 
 extern int g_nearwall;
 
@@ -723,6 +724,7 @@ player_hud::player_hud()
 {
 	m_model = nullptr;
 	m_model_2 = nullptr;
+	m_hands_rig[0] = m_hands_rig[1] = nullptr;
 
 	m_attached_items[0] = nullptr;
 	m_attached_items[1] = nullptr;
@@ -783,6 +785,8 @@ player_hud::~player_hud()
 	v = m_model_2->dcast_RenderVisual();
 	::Render->model_Delete(v);
 	m_model_2 = nullptr;
+	xr_delete(m_hands_rig[0]);
+	xr_delete(m_hands_rig[1]);
 
 	delete_script_anim_item_model();
 
@@ -844,6 +848,8 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
 		IRenderVisual* v = m_model_2->dcast_RenderVisual();
 		::Render->model_Delete(v);
 	}
+	xr_delete(m_hands_rig[0]);
+	xr_delete(m_hands_rig[1]);
 
 	const shared_str& model_name = pSettings->r_string(player_hud_sect, "visual");
 	::Render->hud_loading = true;
@@ -870,6 +876,10 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
 	//m_model->dcast_PKinematics()->LL_GetBoneInstance(bone_r_triggerfinger0).set_callback(bctCustom, FingerCallback, m_bone_callback_params[bip01_r_finger1]);
 	//m_model->dcast_PKinematics()->LL_GetBoneInstance(bone_r_triggerfinger01).set_callback(bctCustom, FingerCallback, m_bone_callback_params[bip01_r_finger11]);
 	//m_model->dcast_PKinematics()->LL_GetBoneInstance(bone_r_triggerfinger02).set_callback(bctCustom, FingerCallback, m_bone_callback_params[bip01_r_finger12]);
+
+	// after the thumb's callbacks: the rig keeps them and runs them first
+	m_hands_rig[0] = xr_new<hud_hands_rig>(m_model);
+	m_hands_rig[1] = xr_new<hud_hands_rig>(m_model_2);
 
 	// hides the unused arm meshes
 	m_model->dcast_PKinematics()->LL_SetBoneVisible(l_arm, FALSE, TRUE);

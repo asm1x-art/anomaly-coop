@@ -1449,6 +1449,8 @@
     <ClInclude Include="ph_shell_interface.h" />
     <ClInclude Include="player_account.h" />
     <ClInclude Include="player_hud.h" />
+    <ClInclude Include="player_hud_hands.h" />
+    <ClInclude Include="player_hud_hands_math.h" />
     <ClInclude Include="player_hud_legs.h" />
     <ClInclude Include="player_name_modifyer.h" />
     <ClInclude Include="player_spot_params.h" />
@@ -3341,6 +3343,7 @@
     <ClCompile Include="physic_item.cpp" />
     <ClCompile Include="player_account.cpp" />
     <ClCompile Include="player_hud.cpp" />
+    <ClCompile Include="player_hud_hands.cpp" />
     <ClCompile Include="player_hud_script.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>

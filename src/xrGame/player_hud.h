@@ -357,6 +357,8 @@ struct attachable_hud_item
 	u32 anim_play(const shared_str& anim_name, BOOL bMixIn, const CMotionDef*& md, u8& rnd, float speed = 0, bool bMixIn2 = true);
 };
 
+class hud_hands_rig;
+
 class player_hud
 {
 public:
@@ -449,6 +451,7 @@ private:
 public:
 	IKinematicsAnimated* m_model;
 	IKinematicsAnimated* m_model_2;
+	hud_hands_rig* m_hands_rig[2]; // procedural twist and fingers on m_model, m_model_2 (player_hud_hands.h)
 	Fvector m_adjust_offset[2][10]; // pos,rot/ normal,aim,GL,aim_alt,safemode, normal2, attach_base, attach_mount, aim for attach, alt aim for attach
 	Fvector m_adjust_obj[2]; // pos,rot; used for the item/weapon itself
 	Fvector m_adjust_ui_offset[2]; // pos,rot; used for custom device ui
