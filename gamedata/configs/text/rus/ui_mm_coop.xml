@@ -460,6 +460,9 @@
 	<string id="st_coop_pda_money_short">
 		<text>У вас нет столько денег.</text>
 	</string>
+	<string id="st_coop_pda_money_limit">
+		<text>Сервер не пропустит столько: сейчас можно перевести не больше %s.</text>
+	</string>
 	<string id="st_coop_pda_money_sent">
 		<text>Вы перевели %s игроку %s.</text>
 	</string>

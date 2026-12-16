@@ -129,6 +129,7 @@ test('anticheat off (the default): forged messages go on as before, nothing is c
       const got = await passed(cheater, friend, forged('читер'));
       assert.deepEqual(got, [M.SCRIPT_EVENT, M.ITEM_PARENT, M.OBJECT_RELEASE, M.OBJECT_SPAWN, M.FACT]);
       assert.ok(server.lines.includes('anti-cheat off'));
+      assert.doesNotMatch(readStringZ((await cheater.wait(M.SETTINGS)).payload, 0), /ac_money/);
       assert.deepEqual(refusals(server), []);
       assert.equal(fs.existsSync(logFile(server)), false);
       assert.deepEqual(server.events, []);
@@ -147,6 +148,9 @@ test('anticheat: money to another player within the limits goes, beyond them is 
     const b = await join(port, 'читер');
     const money = (n) => [M.SCRIPT_EVENT, scriptEvent('trade', 'money', 'друг', n)];
     assert.ok(server.lines.includes('anti-cheat on'));
+    // the games hear the limits, so their own transfers stay within them (coop_trade.script money_limit)
+    const settings = readStringZ((await b.wait(M.SETTINGS)).payload, 0).split('\n');
+    assert.ok(settings.includes('ac_money_max=1000') && settings.includes('ac_money_hour=1500'));
     // a trade's offer and the like are not money moving
     assert.equal((await passed(b, a, [[M.SCRIPT_EVENT, scriptEvent('trade', 'offer', 'друг', '', '999999999')]])).length, 1);
     assert.equal((await passed(b, a, [money('800')])).length, 1);

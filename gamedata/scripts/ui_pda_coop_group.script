@@ -241,6 +241,8 @@ function pda_coop_group_tab:OnMoney()
 		return self.status:SetText(tr("st_coop_pda_money_amount"))
 	elseif amount > db.actor:money() then
 		return self.status:SetText(tr("st_coop_pda_money_short"))
+	elseif amount > coop_trade.money_limit() then -- the server's anti-cheat limits
+		return self.status:SetText(tr("st_coop_pda_money_limit", coop_trade.money_limit()))
 	end
 	coop_trade.send_money(p.name, amount)
 	self.edit_money:SetText("")

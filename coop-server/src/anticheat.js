@@ -210,5 +210,8 @@ export function createAnticheat(cfg, { log = console.log, dataDir = null, nameOf
       refused.clear();
     },
     violations: (clientId) => counts.get(clientId) ?? 0,
+    // for the games (SETTINGS): the money limits, so their own transfers stay within them (coop_trade.script) and a
+    // player's money never goes for a transfer the server would refuse
+    settingsText: () => `ac_money_max=${c.money_transfer_max}\nac_money_hour=${c.money_hour_max}`,
   };
 }

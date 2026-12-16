@@ -460,6 +460,9 @@
 	<string id="st_coop_pda_money_short">
 		<text>You don't have that much money.</text>
 	</string>
+	<string id="st_coop_pda_money_limit">
+		<text>The server won't let that much through: you can send at most %s now.</text>
+	</string>
 	<string id="st_coop_pda_money_sent">
 		<text>You sent %s to %s.</text>
 	</string>

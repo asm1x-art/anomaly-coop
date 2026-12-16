@@ -167,7 +167,8 @@ export function startServer({ port = 7777, host = '0.0.0.0', dataDir = 'data', l
 language=${language}` +
     (autosaveMinutes === null ? '' : `
 autosave_minutes=${autosaveMinutes}`) + (allowTests ? `
-tests=1` : ''));
+tests=1` : '') + (anticheat ? `
+${anticheat.settingsText()}` : ''));
   // The host's world with no player in it: it lives on (the rule offline_sim: time, A-Life, surges, as the host's
   // game runs them), or stands while nobody is in it (time in the Zone runs many times faster). Only the host is
   // told, the players' games never run an empty world.
