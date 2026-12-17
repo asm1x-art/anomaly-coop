@@ -110,6 +110,7 @@ extern ECORE_API u32 ps_r__dlss_mode; // NVIDIA DLSS (dlss.h: dlss::mode), takes
 extern ECORE_API int ps_r__dlss_jitter_conf; // test: flip the jitter's signs DLSS is told (1: x, 2: y, 3: both)
 extern ECORE_API float ps_r__dlss_reset_distance; // metres the camera may move in one frame before DLSS starts anew
 extern ECORE_API int ps_r__mt_cull; // R4: static geometry culling on the render pool (r__dsgraph_build_mt.cpp)
+extern ECORE_API int ps_r__occq_nowait; // R4: lights do not wait for their occlusion query (light_vis.cpp)
 extern ECORE_API int ps_r__gpu_prof; // R4: GPU time per render stage into prof_stats (r4_gpu_prof.h)
 extern ECORE_API int ps_r__mt_cull_items; // r__mt_cull: subtrees a sector's hierarchy is split into
 extern ECORE_API int ps_r__mt_particles; // big particle effects' vertices filled on the render pool (ParticleEffect.cpp)
