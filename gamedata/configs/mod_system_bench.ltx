@@ -22,7 +22,7 @@ weather         = w_clear1
 ; settings sets: command:value | command:value ... (the ini drops spaces, so ":" stands for the space, and ";" would
 ; start a comment); "base" first, then the set. Sets in steps are joined with "+"
 [bench_sets]
-base     = r__mt_cull:0 | r__mt_particles:0 | ai_mt_paths:0
+base     = r__mt_cull:0 | r__mt_particles:0 | ai_mt_paths:0 | spawn_budget_ms:0
 cull1    = r__mt_cull:1
 cull2    = r__mt_cull:2
 part1    = r__mt_particles:1
@@ -31,6 +31,8 @@ paths2   = ai_mt_paths:2
 all      = r__mt_cull:1 | r__mt_particles:1 | ai_mt_paths:1
 hands_on = hud_hands_twist:1 | hud_hands_fingers:1 | hud_hands_finger_life:1
 hands_off = hud_hands_twist:0 | hud_hands_fingers:0 | hud_hands_finger_life:0
+; spawns of a frame stop after 8 ms, the rest waits a frame (engine-hitches; 0 = all at once)
+budget   = spawn_budget_ms:8
 
 ; ---- places
 ; Cordon, rookie village: houses, trees, campfire NPCs
@@ -72,6 +74,26 @@ seconds = 20
 smart   = here
 points  = 0:0
 seconds = 20
+
+; long walks for the hitch suite: through the level's smart terrains, nearest first (tour = how many, tour_m = at most
+; this many metres), at a run's speed, so squads come online and go offline as they would for a player
+[bench_tour_esc]
+smart  = esc_smart_terrain_2_12
+tour   = 12
+tour_m = 1500
+speed  = 6
+
+[bench_tour_gar]
+smart  = gar_smart_terrain_3_5
+tour   = 12
+tour_m = 1500
+speed  = 6
+
+[bench_tour_bar]
+smart  = bar_visitors
+tour   = 10
+tour_m = 1200
+speed  = 6
 
 ; ---- combat: squads spawned around the actor as enemies
 [bench_combat]
@@ -148,6 +170,41 @@ step_6  = travel, esc_smart_terrain_2_12
 step_7  = wait, 15
 step_8  = mem, esc_back
 step_9  = quit
+
+; hitches: where long frames come from (prof_spikes on: every frame over 33 ms goes into the log and the results with
+; its marks, the resources it loaded, the objects spawned or destroyed, Lua GC). Arrival after a load or a level
+; change, long walks that bring squads online, windows opened, a save, a combat scene. About 40 min
+[bench_hitches]
+step_1  = setup
+step_2  = hitches, 33
+step_3  = measure, bench_pan_here, base, 1, arrive_esc
+step_4  = measure, bench_tour_esc, base+budget, 2, tour_esc
+step_5  = ui, inventory
+step_6  = ui, pda
+step_7  = ui, inventory, ui_inventory_again
+step_8  = save, bench_hitch
+step_9  = combat, bench_combat
+step_10 = measure, bench_pan_here, base, 1, combat
+step_11 = combat_end
+step_12 = travel, gar_smart_terrain_3_5
+step_13 = measure, bench_pan_here, base, 1, arrive_gar
+step_14 = measure, bench_tour_gar, base, 2, tour_gar
+step_15 = travel, bar_visitors
+step_16 = measure, bench_pan_here, base, 1, arrive_bar
+step_17 = measure, bench_tour_bar, base, 2, tour_bar
+step_18 = ui, inventory, ui_inventory_bar
+step_19 = mem, bar
+step_20 = quit
+
+; hitches_smoke: the hitch suite's Cordon part only (one walk per set, the windows, a save), about 12 min
+[bench_hitches_smoke]
+step_1  = setup
+step_2  = hitches, 33
+step_3  = measure, bench_tour_esc, base+budget, 1, tour_esc
+step_4  = ui, inventory
+step_5  = ui, pda
+step_6  = save, bench_hitch
+step_7  = quit
 
 ; smoke: every action once, short (for checking the suite itself, e.g. under Wine with -null_render)
 [bench_smoke]

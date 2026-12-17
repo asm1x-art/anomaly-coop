@@ -416,6 +416,66 @@ def misc_section(run):
     return '\n'.join(out)
 
 
+# marks that wrap the whole frame or most of it: not a cause by themselves
+FRAME_MARKS = {'CRenderDevice::on_idle', 'CRenderDevice::FrameMove', 'CRenderDevice::FrameMove: Process seqFrame',
+               'CRenderDevice::on_idle: Process seqRender', 'class pureFrame: CGamePersistent', 'class pureFrame: CLevel',
+               'class pureRender: CLevel', 'CSheduler::Update: Scheduler', 'virtual CLevel::OnFrame: CLevel::OnFrame()',
+               'virtual IGame_Level::OnFrame: IGame_Level::OnFrame()', 'CRender::Render_scene'}
+
+
+def hitch_cause(r):
+    """The likeliest cause of one long frame: the event kind that took most of it (resources, spawns, Lua listeners,
+    Lua GC...), else the main thread waiting for the second one (then its marks), else the longest marks below the
+    frame-wide ones, else time outside the marks (OS, window messages, the log)."""
+    ms = r.get('ms', 0)
+    kinds = sorted(r.get('kinds') or [], key=lambda k: -k[2])
+    if kinds and kinds[0][2] >= 0.3 * ms:
+        k = kinds[0]
+        ev = [e for e in (r.get('events') or []) if e[0] == k[0]]
+        top = ', '.join('%s %.0f ms' % (e[1], e[2]) for e in ev[:3])
+        return '%s x%d (%.0f ms): %s' % (k[0], k[1], k[2], top)
+    marks = r.get('marks') or []
+    outer = max((m[1] for m in marks if m[0] == 'CRenderDevice::on_idle'), default=0)
+    if ms - outer > 0.5 * ms:
+        return 'outside the marks (%.0f ms): OS, window messages, the log, a Present wait' % (ms - outer)
+    wait = max((m[1] for m in marks if m[0] == 'CRenderDevice::on_idle: Suspend threads'), default=0)
+    other = [m for m in (r.get('other') or []) if m[0] not in ('mt_Thread', 'mt_Thread: Wait for device') and not m[0].startswith('mt_FreezeThread')]
+    if wait >= 0.5 * ms:
+        return 'main thread waits for the second thread (%.0f ms): %s' % (
+            wait, ', '.join('%s %.0f ms' % (m[0], m[1]) for m in other[:2]) or '?')
+    inner = [m for m in marks if m[0] not in FRAME_MARKS and m[1] >= 0.25 * ms]
+    if inner:
+        return 'marks: ' + ' > '.join('%s %.0f ms' % (m[0], m[1]) for m in inner[:3])
+    return 'frame-wide marks only: %s' % (', '.join('%s %.0f' % (m[0], m[1]) for m in marks[:2]) or '-')
+
+
+def hitch_section(run):
+    hs = list(results(run, 'hitch'))
+    if not hs:
+        return ''
+    out = ['## Hitches (prof_spikes: frames over the threshold, with what ran in them)\n']
+    by_where = {}
+    rows = []
+    for part, r in hs:
+        label = r.get('label') or ''
+        if not label:
+            where = 'bench, between passes (after %s)' % (r.get('after') or 'the load')
+        elif label.startswith(('ui_', 'save_')):
+            where = 'scripted ' + label.split('.')[0]
+        else:
+            where = label.split('.')[0]
+        by_where.setdefault(where, []).append(r.get('ms', 0))
+        rows.append((r.get('ms', 0), part['name'], label or '(between: after %s)' % (r.get('after') or 'load'),
+                     r.get('at_s', 0), hitch_cause(r)))
+    out.append(table(['where', 'hitches', 'worst ms', 'summed ms'],
+                     [[w, len(v), fmt(max(v)), fmt(sum(v), 0)] for w, v in sorted(by_where.items(), key=lambda x: -sum(x[1]))]))
+    out.append('\nLongest frames (at most 60):\n')
+    rows.sort(key=lambda x: -x[0])
+    out.append(table(['ms', 'part', 'pass', 'at s', 'likely cause'],
+                     [[fmt(a), b, c, fmt(d), e] for a, b, c, d, e in rows[:60]]))
+    return '\n'.join(out) + '\n'
+
+
 def header(run, old):
     m = run['meta']
     out = ['# Bench report: %s\n' % (m.get('tag') or os.path.basename(run['path'].rstrip('/')))]
@@ -454,7 +514,7 @@ def main():
         sys.exit('no parts with bench_results.jsonl or xray.log in ' + args[0])
     text = '\n'.join(s for s in [header(run, old), fps_section(run, old), marks_section(run, old),
                                  luaprof_section(run), mem_section(run, old), load_section(run, old),
-                                 ifloor_section(run, old), misc_section(run)] if s)
+                                 ifloor_section(run, old), hitch_section(run), misc_section(run)] if s)
     if out_file:
         with open(out_file, 'w', encoding='utf-8') as f:
             f.write(text)

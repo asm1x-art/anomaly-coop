@@ -19,7 +19,7 @@
 #>
 param(
 	[Parameter(Mandatory = $true)][string]$Game,      # the test copy of the game (has bin\AnomalyDX11.exe)
-	[ValidateSet('full', 'quick', 'smoke')][string]$Suite = 'full',
+	[ValidateSet('full', 'quick', 'smoke', 'hitches', 'hitches_smoke')][string]$Suite = 'full',
 	[Parameter(Mandatory = $true)][string]$Out,       # results root: <Out>\<Tag>\...
 	[string]$Tag = '',                                # default: yyyyMMdd-HHmm_<exe sha256 prefix>
 	[string]$Exe = '',                                # optional: this exe goes into the copy's bin for the run (restored after)
@@ -30,6 +30,7 @@ param(
 	[double]$MinFreeCommitGB = 11,                    # a visible client at texture_lod 0 takes ~9 GB private
 	[int]$StallMinutes = 10,                          # no new status line for this long: the game is closed
 	[int]$PartTimeoutMinutes = 150,
+	[int]$Hitches = 0,                                # prof_spikes: frames over this many ms are listed with their cause (0: off; the hitches suite sets 33 itself)
 	[switch]$NoReport
 )
 
@@ -99,6 +100,8 @@ if (-not $Parts -or $Parts.Count -eq 0) {
 		'full'  { $Parts = @('main', 'load_nocache_1', 'load_nocache_2', 'load_cache_1', 'load_cache_2', 'mem_tlod2') }
 		'quick' { $Parts = @('main', 'load_nocache_1', 'mem_tlod2') }
 		'smoke' { $Parts = @('main') }
+		'hitches' { $Parts = @('main') }
+		'hitches_smoke' { $Parts = @('main') }
 	}
 }
 
@@ -171,7 +174,7 @@ function Write-UserLtx([int]$textureLod) {
 	$set = [ordered]@{
 		g_always_active = 'on'; keypress_on_start = 'off'; log_timestamps = '1'; snd_volume_eff = '0';
 		snd_volume_music = '0'; snd_cache_size = '8'; rs_screenmode = 'windowed'; vid_mode = "${Width}x${Height}";
-		texture_lod = "$textureLod"; r_screenshot_mode = 'jpg'; prof_spikes = '0'; r__mt_cull = '0';
+		texture_lod = "$textureLod"; r_screenshot_mode = 'jpg'; prof_spikes = "$Hitches"; r__mt_cull = '0';
 		r__mt_particles = '0'; ai_mt_paths = '0'; rs_v_sync = 'off'
 	}
 	$lines = @(Get-Content $u | Where-Object { $k = ($_ -split ' ', 2)[0]; -not $set.Contains($k) })

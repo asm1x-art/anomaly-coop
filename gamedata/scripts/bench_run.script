@@ -189,6 +189,43 @@ local function route_points(sec)
 		base = vector():set(smart.position)
 	end
 	local pts, dropped = {}, 0
+	-- tour = N: from the smart terrain on through the nearest not yet visited smart terrains of this level, N of them
+	-- (up to tour_m metres): a long walk that brings squads online and offline as a player's would
+	local tour = ini_sys:r_float_ex(sec, "tour")
+	if tour and smart_name ~= "here" then
+		local lid = game_graph():vertex(db.actor:game_vertex_id()):level_id()
+		local left = {}
+		for name, sm in pairs(SIMBOARD.smarts_by_names) do
+			if name ~= smart_name and game_graph():vertex(sm.m_game_vertex_id):level_id() == lid then
+				left[#left + 1] = sm
+			end
+		end
+		table.sort(left, function(a, b) return a:name() < b:name() end) -- the same order every run
+		local max_m, len, at = ini_sys:r_float_ex(sec, "tour_m") or 2000, 0, base
+		pts[1] = snap(base)
+		for _ = 1, tour do
+			local best, bi
+			for i, sm in ipairs(left) do
+				local d = sm.position:distance_to(at)
+				if not best or d < best then
+					best, bi = d, i
+				end
+			end
+			if not bi or len + best > max_m then
+				break
+			end
+			local sm = table.remove(left, bi)
+			local q, lv = snap(vector():set(sm.position))
+			if lv then
+				pts[#pts + 1] = q
+				len = len + best
+				at = sm.position
+			else
+				dropped = dropped + 1
+			end
+		end
+		return pts, nil, dropped
+	end
 	for _, xz in ipairs(split(cfg_string(sec, "points", "0:0"), "|")) do
 		local dx, dz = xz:match("^(%-?[%d%.]+)%s*:%s*(%-?[%d%.]+)$")
 		local p = vector():set(base.x + (tonumber(dx) or 0), base.y, base.z + (tonumber(dz) or 0))
@@ -596,6 +633,67 @@ actions.shot = {
 		end
 		console("bench_shot " .. st.label)
 		return true
+	end,
+}
+
+-- ui, inventory|pda, label: a window opened and closed again inside one prof_stats window (frames only), so the
+-- frame that opens it shows in the hitch list (prof_spikes) with what it loaded
+actions.ui = {
+	start = function(a)
+		local what = a[2] or "inventory"
+		local label = a[3] or ("ui_" .. what)
+		status("ui " .. what)
+		console(string.format("prof_stats 6 %s frames", label))
+		return { what = what, phase = 0 }
+	end,
+	update = function(st)
+		keep_alive()
+		local t = time_global() - started_at
+		local key = st.what == "pda" and key_bindings.kACTIVE_JOBS or key_bindings.kINVENTORY
+		if st.phase == 0 and t >= 1000 then
+			level.press_action(bind_to_dik(key))
+			st.phase = 1
+		elseif st.phase == 1 and t >= 1100 then
+			level.release_action(bind_to_dik(key))
+			st.phase = 2
+		elseif st.phase == 2 and t >= 4000 then
+			local hud = get_hud()
+			if hud then
+				if st.what == "pda" then hud:HidePdaMenu() else hud:HideActorMenu() end
+			end
+			st.phase = 3
+		end
+		return t >= 8000
+	end,
+}
+
+-- save, name: a game save (as an autosave would) inside one prof_stats window (frames only)
+actions.save = {
+	start = function(a)
+		local name = a[2] or "bench_hitch"
+		status("save " .. name)
+		console(string.format("prof_stats 6 save_%s frames", name))
+		return { name = name, done = false }
+	end,
+	update = function(st)
+		keep_alive()
+		local t = time_global() - started_at
+		if not st.done and t >= 1000 then
+			st.done = true
+			console("save " .. st.name)
+		end
+		return t >= 8000
+	end,
+}
+
+-- hitches[, ms]: prof_spikes on (frames over ms go into the log and the results with what ran in them); the command
+-- line's -bench_hitch_ms N wins (the server's stand runs at ~30 fps and needs a higher bar)
+actions.hitches = {
+	start = function(a)
+		local ms = tonumber(string.match(command_line() or "", "%-bench_hitch_ms%s+(%d+)") or "") or tonumber(a[2]) or 33
+		status("hitches over " .. ms .. " ms")
+		console("prof_spikes " .. ms)
+		return nil
 	end,
 }
 
