@@ -70,7 +70,12 @@ namespace coop
 	// The server took the world back to a save (a lone death): the level still running until the download loads is
 	// no longer the world. What it does then (a trader's restock...) is not sent: its new ids come from the local
 	// generator, which hands out ids of others' objects ("remote spawn ... id already taken here").
+	// The same from a level change's save on: the new level loads that save, so what the old level still does in its
+	// last frames never happened here. Sent, its spawns lived on with the others while their ids, from our own blocks,
+	// were free again here (stand 2026-12-17: NPCs spawned after the save, their PDA's and rifle's ids went to medkits).
 	static bool g_left_behind = false;
+	// A level change is a save ("<user> - autosave") loaded again on the new level: still the shared world
+	static bool g_changing_level = false;
 	static bool g_downloading = false;
 	static xr_vector<u8> g_download[WORLD_FILE_COUNT];
 	static bool g_load_pending = false;
@@ -970,6 +975,9 @@ namespace coop
 
 	void on_game_saved(LPCSTR save_file_name)
 	{
+		if (g_changing_level)
+			g_left_behind = true;
+
 		if (!is_connected() || !(g_in_world || g_creating) || !world_ready())
 			return;
 
@@ -1002,9 +1010,6 @@ namespace coop
 		return owner == my_name();
 	}
 
-	// A level change is a save ("<user> - autosave") loaded again on the new level: still the shared world
-	static bool g_changing_level = false;
-
 	void on_level_change()
 	{
 		if (!g_in_world)
@@ -1019,6 +1024,7 @@ namespace coop
 		if (g_changing_level)
 		{
 			g_changing_level = false;
+			g_left_behind = false;
 			Msg("[coop] level change: still the shared world");
 			return;
 		}
