@@ -1288,11 +1288,28 @@ int psLua_ParallelGCStep = 25;
 extern BOOL psLua_ParallelGC;
 extern BOOL psLua_ParallelGC_debug;
 
+// lua_gc_pause (0 = LuaJIT's own 200): a GC cycle starts when the heap has grown to this % of what the last cycle
+// left alive. Each cycle ends with one step that cannot be split (LuaJIT's atomic phase, 90-130 ms on the stand: it
+// walks every userdata and the tables written during the cycle), so fewer cycles = fewer such frames, for a bigger heap
+int psLua_GCPause = 0;
+
+static void apply_gc_params(lua_State* L)
+{
+	static int applied = 200;
+	const int want = psLua_GCPause ? psLua_GCPause : 200;
+	if (want != applied)
+	{
+		lua_gc(L, LUA_GCSETPAUSE, want);
+		applied = want;
+	}
+}
+
 void CLevel::script_gc()
 {
 	if (!(psLua_ParallelGC && Device.LuaGC))
 	{	
 		PROF_EVENT();	
+		apply_gc_params(ai().script_engine().lua());
 		lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLUA_GCSTEP);
 	}
 }
@@ -1310,6 +1327,7 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
+    apply_gc_params(ai().script_engine().lua());
     return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
 }
 void CLevel::LuaGCDebug()

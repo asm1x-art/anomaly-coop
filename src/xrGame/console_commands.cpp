@@ -97,6 +97,7 @@ extern float g_step_particle_distance;
 extern int psLUA_GCSTEP;
 extern int psLua_ParallelGCStep;
 extern int psLua_ParallelGC_CallAmount;
+extern int psLua_GCPause;
 extern BOOL psLua_ParallelGC_debug;
 extern BOOL psLua_ParallelGC;
 extern BOOL lua_debug;
@@ -2730,6 +2731,8 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "lua_parallel_gc_call_amount", &psLua_ParallelGC_CallAmount, 1, 50);
 	CMD4(CCC_Integer, "lua_parallel_gc_debug", &psLua_ParallelGC_debug, 0, 1);
 	CMD4(CCC_Integer, "lua_parallel_gc", &psLua_ParallelGC, 0, 1);
+	// % of the live heap at which a new Lua GC cycle starts (0 = LuaJIT's 200): fewer cycles, fewer atomic-step frames
+	CMD4(CCC_Integer, "lua_gc_pause", &psLua_GCPause, 0, 1000);
 
 	// grass hides from AI sight (grass_occlusion.h): 0 switches it off in a running game
 	CMD4(CCC_Integer, "ai_grass", &g_ai_grass, 0, 1);
