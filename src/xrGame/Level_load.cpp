@@ -47,9 +47,25 @@ bool CLevel::Load_GameSpecific_Before()
 	return (TRUE);
 }
 
+// snd_prefetch_voices (0 = off): at each level load, behind the loading screen, the sound files listed in
+// [sound_prefetch] masks (mod_system_coop.ltx; NPC voice sets) are opened, so the first NPC of a voice set coming
+// online later reads none of its ~400 files in that frame (126 ms on the stand). Opened files stay for the session.
+BOOL snd_prefetch_voices = FALSE;
+
+static void prefetch_sounds()
+{
+	if (!snd_prefetch_voices || !::Sound || !pSettings->line_exist("sound_prefetch", "masks"))
+		return;
+	LPCSTR masks = pSettings->r_string("sound_prefetch", "masks");
+	string_path mask;
+	for (int i = 0, n = _GetItemCount(masks); i < n; ++i)
+		::Sound->prefetch_sources(_GetItem(masks, i, mask));
+}
+
 bool CLevel::Load_GameSpecific_After()
 {
 	R_ASSERT(m_StaticParticles.empty());
+	prefetch_sounds();
 	// loading static particles
 	string_path fn_game;
 	if (FS.exist(fn_game, "$level$", "level.ps_static"))

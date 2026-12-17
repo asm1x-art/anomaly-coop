@@ -406,6 +406,9 @@ public:
 	virtual void refresh_devices() = 0;
 	virtual void default_device_changed() = 0;
 	virtual void switch_device(LPCSTR device_name) = 0;
+	// the sound files under $game_sounds$ matching mask (e.g. "characters_voice\\human\\*.ogg") opened now, on all cores, so
+	// their first play later reads nothing from the disk; returns how many were new
+	virtual u32 prefetch_sources(LPCSTR mask) = 0;
 
 	virtual void create(ref_sound& S, LPCSTR fName, esound_type sound_type, int game_type) = 0;
 	virtual void attach_tail(ref_sound& S, LPCSTR fName) = 0;

@@ -453,6 +453,12 @@ saves    = coop_autosave ; the only saves it makes, comma-separated: the world's
 scripts      = bind_awr, custom_functor_autoinject
 skip_full_gc = true
 
+; Hitches (engine-perf, CLevel::Load_GameSpecific_After): with console snd_prefetch_voices 1 these sound files
+; ($game_sounds$ masks, comma-separated) are opened at each level load behind the loading screen; a new NPC voice set
+; otherwise opens its ~400 files in the frame its first NPC comes online. Already opened files cost nothing again
+[sound_prefetch]
+masks = characters_voice\human\*.ogg
+
 ; Co-op: a player's own autosave «авто» (coop_autosave.script): one per character, each new one in the old one's
 ; place, never touching manual saves or the exit save; in a group too it is the player's own. A lone death goes back
 ; to the newest of the player's own saves, this one counted. Made only when the player is safe: alive and up, health

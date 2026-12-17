@@ -203,6 +203,7 @@ extern float alife_sched_budget_ms;
 extern BOOL alife_switch_time_fix;
 // axr_main.script reads it: the listed actor_on_first_update listeners run one per frame after arrival (engine-perf)
 BOOL lua_first_update_defer = FALSE;
+extern BOOL snd_prefetch_voices;
 
 extern float IK_CALC_DIST;
 extern float IK_CALC_SSA;
@@ -3267,6 +3268,8 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "alife_switch_time_fix", &alife_switch_time_fix, 0, 1);
 	// [first_update_defer] in mod_system_coop.ltx: those scripts' first update one per frame after arrival (0 = off)
 	CMD4(CCC_Integer, "lua_first_update_defer", &lua_first_update_defer, 0, 1);
+	// [sound_prefetch] masks (NPC voices) opened at each level load, behind the loading screen (0 = off)
+	CMD4(CCC_Integer, "snd_prefetch_voices", &snd_prefetch_voices, 0, 1);
 
 	CMD4(CCC_Float, "ik_calc_dist", &IK_CALC_DIST, 50, 150);
 	CMD4(CCC_Float, "ik_calc_ssa", &IK_CALC_SSA, 0.001f, 0.02f);
