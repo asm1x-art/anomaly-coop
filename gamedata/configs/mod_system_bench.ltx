@@ -31,6 +31,15 @@ paths2   = ai_mt_paths:2
 all      = r__mt_cull:1 | r__mt_particles:1 | ai_mt_paths:1
 hands_on = hud_hands_twist:1 | hud_hands_fingers:1 | hud_hands_finger_life:1
 hands_off = hud_hands_twist:0 | hud_hands_fingers:0 | hud_hands_finger_life:0
+; lights (suite "lights"): lbase puts back the PC test copy's own values (H:\anomaly-bench user.ltx, 2026-12-17)
+; before every set, so one set's change never leaks into the next
+lbase        = r2_exp_donttest_shad:off | r2_sun:on | ssfx_sss_quality:6,2,1,1 | ssfx_shadows:256,1536,0 | r2_volumetric_lights:off | ssfx_shadow_cascades:20,60,160 | r__gpu_prof:1
+l_notest     = r2_exp_donttest_shad:on            ; shadowed lights not occlusion tested: no CPU wait for the GPU, same picture
+l_nosun      = r2_sun:off                         ; the sun's whole cost (measurement only)
+l_nosss      = ssfx_sss_quality:6,2,0,0           ; screen-space shadows off (measurement only)
+l_smap1024   = ssfx_shadows:256,1024,0            ; light shadow maps at most 1024 (weak PC option)
+l_casc_short = ssfx_shadow_cascades:20,50,120     ; sun cascades end closer (measurement only)
+l_vol        = r2_volumetric_lights:on            ; volumetric light from lamps on (its cost for whoever turns it on)
 
 ; ---- places
 ; Cordon, rookie village: houses, trees, campfire NPCs
@@ -117,6 +126,54 @@ step_31 = luaprof, 20, camp_bar
 step_32 = profile, 20, bar, base+paths1
 step_33 = mem, bar
 step_34 = quit
+
+; lights: what lighting costs (tools/bench, Notion "Освещение: что стоит и как удешевить"): the A/B sets at the
+; Cordon village and the Bar at noon and at night (frame times only), then every mark and the GPU time per stage
+; (r__gpu_prof, "gpu: ..." marks) with and without the occlusion tests, and screenshots of the sets that should look
+; the same. About 40 min on a PC
+[bench_lights]
+base_set = lbase
+step_1  = wait, 10
+step_2  = setup
+step_3  = measure, bench_pan_esc_village, base+l_notest+l_nosun+l_nosss+l_smap1024+l_casc_short+l_vol, 2, esc_noon
+step_4  = profile, 15, esc_noon, base+l_notest
+step_5  = shot, bench_pan_esc_village, esc_noon, base
+step_6  = shot, bench_pan_esc_village, esc_noon, l_notest
+step_7  = hour, 22
+step_8  = wait, 10
+step_9  = measure, bench_pan_esc_village, base+l_notest+l_nosun+l_nosss+l_smap1024+l_vol, 2, esc_night
+step_10 = profile, 15, esc_night, base+l_notest
+step_11 = shot, bench_pan_esc_village, esc_night, base
+step_12 = shot, bench_pan_esc_village, esc_night, l_notest
+step_13 = travel, bar_visitors
+step_14 = wait, 10
+step_15 = measure, bench_pan_bar, base+l_notest+l_nosun+l_nosss+l_smap1024+l_casc_short+l_vol, 2, bar_noon
+step_16 = profile, 15, bar_noon, base+l_notest
+step_17 = shot, bench_pan_bar, bar_noon, base
+step_18 = shot, bench_pan_bar, bar_noon, l_notest
+step_19 = hour, 22
+step_20 = wait, 10
+step_21 = measure, bench_pan_bar, base+l_notest+l_nosun+l_nosss+l_smap1024+l_vol, 2, bar_night
+step_22 = profile, 15, bar_night, base+l_notest
+step_23 = shot, bench_pan_bar, bar_night, base
+step_24 = shot, bench_pan_bar, bar_night, l_notest
+step_25 = quit
+
+; lights_smoke: every lights step once, short (the suite itself, e.g. under Wine with -null_render)
+[bench_lights_smoke]
+base_set = lbase
+step_1  = wait, 5
+step_2  = setup
+step_3  = measure, bench_pan_esc_village, base+l_notest, 1, esc_noon
+step_4  = profile, 5, esc_noon, base+l_notest
+step_5  = shot, bench_pan_esc_village, esc_noon, l_notest
+step_6  = hour, 22
+step_7  = measure, bench_pan_esc_village, l_vol, 1, esc_night
+step_8  = travel, bar_visitors
+step_9  = wait, 5
+step_10 = hour, 22
+step_11 = profile, 5, bar_night, base
+step_12 = quit
 
 ; quick: base against all, one repeat, about 15-20 min
 [bench_quick]

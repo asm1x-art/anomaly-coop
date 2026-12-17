@@ -10,7 +10,7 @@ and 2, loading with and without `-cdb_cache`, iFloor/iCeil against floorf/ceilf,
 |---|---|
 | `run-bench.ps1` | Windows runner, the one entry point on the PC |
 | `../../gamedata/scripts/bench_run.script` | the suite inside the game (`-bench <suite>`), steps from `mod_system_bench.ltx` |
-| `../../gamedata/configs/mod_system_bench.ltx` | places, routes, settings sets, suites (`full`, `quick`, `loadmem`, `smoke`) |
+| `../../gamedata/configs/mod_system_bench.ltx` | places, routes, settings sets, suites (`full`, `quick`, `loadmem`, `smoke`, `lights`, `lights_smoke`) |
 | `report.py` | Markdown report of a run, or of a run against an older one (`--vs`) |
 | `run_stand.sh` | the suite on the dev server under Wine with `-null_render` (checks the suite, not the numbers) |
 | `save/bench_esc.*` | the Cordon save every run starts from |
@@ -19,6 +19,12 @@ Engine side (console, off unless called): `prof_stats <s> <label> [frames]` writ
 (`frames`: frame times only, no per-mark cost), with 1% / 0.1% lows and spike counts; `bench_mem <label>` (private
 bytes, working set, free commit); `bench_ifloor <label>`; `bench_shot <label>`. All lines go to
 `$app_data_root$\bench_results.jsonl`. New prof_stats mark: `detail draw` (grass draw calls, next to `tree draw`).
+
+Lighting (suite `lights`, branch engine-lights): marks for every lighting stage (`Render_scene: gbuffer`, `sun`,
+`render_lights: shadow maps`, `accum ...`, `R_occlusion::occq_get: wait`), counters as calls per frame (`count: omni
+part shadow`, `count: spot shadow`, `count: occlusion query`, `count: occluded`), and with `r__gpu_prof 1` the GPU time
+of the same stages as `gpu: <stage>` marks (only while `prof_stats` runs with marks). A suite may name its own base set
+(`base_set` in its section); the `hour, N` step holds another time of day.
 
 ## Running on the PC
 

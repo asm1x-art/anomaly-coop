@@ -19,7 +19,7 @@
 #>
 param(
 	[Parameter(Mandatory = $true)][string]$Game,      # the test copy of the game (has bin\AnomalyDX11.exe)
-	[ValidateSet('full', 'quick', 'smoke')][string]$Suite = 'full',
+	[ValidateSet('full', 'quick', 'smoke', 'lights', 'lights_smoke')][string]$Suite = 'full',
 	[Parameter(Mandatory = $true)][string]$Out,       # results root: <Out>\<Tag>\...
 	[string]$Tag = '',                                # default: yyyyMMdd-HHmm_<exe sha256 prefix>
 	[string]$Exe = '',                                # optional: this exe goes into the copy's bin for the run (restored after)
@@ -99,6 +99,7 @@ if (-not $Parts -or $Parts.Count -eq 0) {
 		'full'  { $Parts = @('main', 'load_nocache_1', 'load_nocache_2', 'load_cache_1', 'load_cache_2', 'mem_tlod2') }
 		'quick' { $Parts = @('main', 'load_nocache_1', 'mem_tlod2') }
 		'smoke' { $Parts = @('main') }
+		default { $Parts = @('main') }
 	}
 }
 
