@@ -110,6 +110,7 @@ void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject* object)
 //	if (psAI_Flags.test(aiALife))
 		Msg						("[LSS][%d] Going online [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
+		PROF_HITCH_EVENT("alife online", object->name_replace());
 		object->switch_online();
 	STOP_PROFILE
 }
@@ -121,6 +122,7 @@ void CALifeSwitchManager::switch_offline(CSE_ALifeDynamicObject* object)
 //	if (psAI_Flags.test(aiALife))
 		Msg							("[LSS][%d] Going offline [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
+		PROF_HITCH_EVENT("alife offline", object->name_replace());
 		object->switch_offline();
 	STOP_PROFILE
 }

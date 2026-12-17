@@ -8,6 +8,7 @@
 #include "../xr_level_controller.h"
 #include "../../xrServerEntities/script_engine.h"
 #include "../ai_space.h"
+#include "../../xrCore/profiler.h"
 #include "../../xrEngine/xr_ioconsole.h"
 #include "../UIGameCustom.h"
 #include "UIActorMenu.h"
@@ -101,6 +102,8 @@ CUISequencer::CUISequencer()
 extern BOOL g_bootComplete;
 void CUISequencer::Start(LPCSTR tutor_name)
 {
+	PROF_EVENT("CUISequencer::Start");
+	PROF_HITCH_EVENT("tutorial", tutor_name);
 	VERIFY(m_sequencer_items.size()==0);
 	Device.seqFrame.Add(this, REG_PRIORITY_LOW - 10000);
 
@@ -130,6 +133,7 @@ void CUISequencer::Start(LPCSTR tutor_name)
 	m_flags.set(etsOverMainMenu, !!uiXml.Read("over_main_menu", 0, 0));
 	int render_prio = uiXml.ReadInt("render_prio", 0, -2);
 
+	START_PROFILE("tutorial window")
 	CUIXmlInit xml_init;
 	if (UI().is_widescreen() && uiXml.NavigateToNode("global_wnd_16", 0))
 	{
@@ -141,6 +145,7 @@ void CUISequencer::Start(LPCSTR tutor_name)
 		xml_init.AssignColor("tut_gray", color_rgba(100, 100, 100, 255));
 		xml_init.InitWindow(uiXml, "global_wnd", 0, m_UIWindow);
 	}
+	STOP_PROFILE
 
 
 	XML_NODE* bk = uiXml.GetLocalRoot();
@@ -162,6 +167,7 @@ void CUISequencer::Start(LPCSTR tutor_name)
 
 	uiXml.SetLocalRoot(bk);
 
+	START_PROFILE("tutorial items")
 	for (int i = 0; i < items_count; ++i)
 	{
 		LPCSTR _tp = uiXml.ReadAttrib("item", i, "type", "");
@@ -172,12 +178,15 @@ void CUISequencer::Start(LPCSTR tutor_name)
 		m_sequencer_items.push_back(pItem);
 		pItem->Load(&uiXml, i);
 	}
+	STOP_PROFILE
 
 	Device.seqRender.Add(this, render_prio /*-2*/);
 
+	START_PROFILE("tutorial first item")
 	CUISequenceItem* pCurrItem = GetNextItem();
 	R_ASSERT3(pCurrItem, "no item(s) to start", tutor_name);
 	pCurrItem->Start();
+	STOP_PROFILE
 	m_pStoredInputReceiver = pInput->CurrentIR();
 	IR_Capture();
 
@@ -266,6 +275,7 @@ void CUISequencer::Destroy()
 
 void CUISequencer::Stop()
 {
+	PROF_EVENT("CUISequencer::Stop");
 	if (m_sequencer_items.size())
 	{
 		if (m_flags.test(etsPlayEachItem))

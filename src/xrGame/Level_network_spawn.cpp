@@ -8,6 +8,7 @@
 #include "level_graph.h"
 #include "client_spawn_manager.h"
 #include "../xrEngine/xr_object.h"
+#include "../xrCore/profiler.h"
 #include "../xrEngine/IGame_Persistent.h"
 
 void CLevel::cl_Process_Spawn(NET_Packet& P)
@@ -45,7 +46,14 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	game_spawn_queue.push_back(E);
 	if (g_bDebugEvents)		ProcessGameSpawns();
 	/*/
-	g_sv_Spawn(E);
+	{
+		// prof_spikes: an object coming into the game (online) is one event of the frame
+		string128 ev_name = "";
+		if (prof_stats::events_on)
+			xr_sprintf(ev_name, "%s %s", s_name.c_str(), E->name_replace());
+		PROF_HITCH_EVENT("spawn", ev_name);
+		g_sv_Spawn(E);
+	}
 
 	F_entity_Destroy(E);
 	//*/

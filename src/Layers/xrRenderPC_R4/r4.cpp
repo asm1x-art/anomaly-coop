@@ -1363,6 +1363,7 @@ HRESULT CRender::shader_compile(
 {
 	if (g_null_render)
 		return null_shader(pTarget, result);
+	PROF_HITCH_EVENT("shader", name); // from the shader cache or compiled
 
 	D3D_SHADER_MACRO defines [128];
 	int def_it = 0;

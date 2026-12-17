@@ -66,6 +66,7 @@
 
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
+#include "script_callbacks_native_api.h"
 
 #ifdef DEBUG
 #include "level_debug.h"
@@ -1018,6 +1019,7 @@ void CLevel::MakeReconnect()
 void CLevel::OnFrame()
 {
 	PROF_EVENT("CLevel::OnFrame()");
+	script_callbacks_native::hitch_watch();
 
 #ifdef DEBUG_MEMORY_MANAGER
     debug_memory_guard __guard__;
