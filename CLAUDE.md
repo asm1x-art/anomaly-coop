@@ -82,7 +82,7 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `src/xrServerEntities/xml_str_id_loader.h` is UTF-8 (most engine sources are cp1251/ASCII): edit it as UTF-8.
 - After a lone death the server takes the world back (M_WORLD_RELOAD) while the old level still runs until the download loads: nothing it does may reach the others (a trader restock there released and re-made ~450 things with local-generator ids, "remote spawn ... id already taken"); `coop::world_left_behind()` gates `should_send`.
 - A world reload replays the journal onto the world's save: our own blocks then look free where our earlier things are still to be replayed, and a shadow made mid-replay took one of those ids. The journal's spawn ids are held (`hold_for_journal`) from download to the end of the replay.
-- An NPC's bolt is each game's own (`CInventoryOwner::spawn_supplies` on every net_Spawn, a local object, never saved): bodies drop it in co-op (`release_own_bolts`) and a body coming online gets none, or games disagree about what a body holds.
+- An NPC's bolt is each game's own (`CInventoryOwner::spawn_supplies` on every net_Spawn, never saved): `CSE_ALifeItemBolt::can_save()` is false, so it is never in A-Life (`alife().objects()`), never in `coop::local_objects()` and never sent. Anything that looks for it through A-Life finds nothing: `CAI_Stalker::Die` destroys it on the client in co-op, `CInventoryOwner::OnItemTake` destroys one put into a body later (Anomaly's death loot), `CInventoryOwner::OnItemDrop` keeps its drop from the Lua drop callback, and a body coming online gets none, or games disagree about what a body holds.
 - Anomaly's Lua `printf` formats `%d` wrongly (prints `%d` or a wrapped number): use `%s`.
 
 ## Linux build (dev server, clang-cl + lld-link)
@@ -192,6 +192,13 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - perf under Wine: the exe has no symbols for perf, use the lld `.map` (`tools/loading/perf_stages.py`). `perf record -k realtime` fails with tracepoints ("wrong clockid"): use `-k monotonic`. A root perf.data needs `sudo perf script -f`. Stop perf by its pid: `pkill -f "perf record ..."` matches its own sudo/shell and breaks the run.
 - A Windows foreground lock can keep a visible test client launched from a background process from taking the focus at all: «no focus grab» in such a run is not proof of the guard; the guard itself is read from device.h (xr_set_foreground / xr_set_active_window / xr_clip_cursor).
 - On the dev server a game without `-null_render` dies at start in CHW::CreateDevice (`QueryInterface(&swapchain3)`): Wine's own wined3d has no IDXGISwapChain3 and there is no DXVK there; render-mode runs (a host with a render device) are measured on the PC or the live host.
+- A dead NPC killed while online kept its local bolt in its inventory in every game (each its own id, not in A-Life): fixed by 1bbcf4db (destroyed on the client at the death and when death loot puts one in); 6df9fb1c only skips the bolt for bodies coming online and 68f7c5bc destroys it only on drop (both its A-Life lookups found nothing: a bolt is never in A-Life).
+- A `coop_devcmd.lua` left with `quit` in the host's appdata makes the next host quit at once; coop-server restarts it. Reset it before a run.
+- PC check helpers: find the trader by alife section `m_trader` and compare its items by count and id hash. An online NPC's things: `iterate_inventory` on `level.object_by_id`; the A-Life copy has no local bolt.
+- Host with the R4 renderer (`texture_lod 2`, hidden window) against `-null_render` on the PC: CPU about the same (8.7% vs 8.4% of one core), memory 4.94 vs 1.45 GB, frame 33.5 ms in both.
+- Hands shots without input: reset the actor's position (set_actor_position) before each pose and walk backwards (kBACK); walking forward runs into a fence, and Anomaly lowers the weapon near obstacles.
+- A weapon in a test series reloads only with spare ammo in the inventory: give ammo boxes first.
+- Killing NPCs online on the bot stand: a stand script spawns stalkers next to the bot inside `coop.begin_shared()`/`end_shared()` (every game gets them), then `o:kill(o)` and lists each body's bolts with `iterate_inventory` and `alife_object(id)`.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.
