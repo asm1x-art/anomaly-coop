@@ -19,6 +19,7 @@ local first_update = false
 local god = false       -- the actor takes no hits and is healed every frame
 local surge_allowed = false
 local squads = {}       -- ids of the squads the combat step made
+local hold_hour = nil   -- the hour step's hour, else [bench] hour
 
 local INVALID_LVID = 4294967295
 
@@ -121,7 +122,13 @@ end
 -- settings sets ([bench_sets]: name = command:value | command:value ...), applied on top of the base set
 
 local function apply_set(name)
-	for _, n in ipairs({ ini_sys:r_string_ex(S, "base_set") or "base", name }) do
+	-- a suite may name its own base set (base_set in its section), applied first
+	local names = { ini_sys:r_string_ex(S, "base_set") or "base", name }
+	local own = suite and ini_sys:r_string_ex("bench_" .. suite, "base_set")
+	if own then
+		table.insert(names, 1, own)
+	end
+	for _, n in ipairs(names) do
 		local line = ini_sys:r_string_ex("bench_sets", n)
 		if not line then
 			status("no settings set " .. n)
@@ -138,7 +145,7 @@ end
 -- the world held still: time of day, weather, no emissions unless the suite starts one, the actor kept alive
 
 local function fix_world()
-	local hour = ini_sys:r_float_ex(S, "hour") or 12
+	local hour = hold_hour or ini_sys:r_float_ex(S, "hour") or 12
 	local h, m = level.get_time_hours(), level.get_time_minutes()
 	-- the surge manager puts the time factor back every second, so the hour drifts: jump forward to the next
 	-- <hour>:00 when the clock has left [hour-1, hour+2)
@@ -281,6 +288,20 @@ actions.setup = {
 			os_time = os.time() })
 		status("setup: weather " .. tostring(level.get_weather()) .. ", hour " .. level.get_time_hours())
 		return nil
+	end,
+}
+
+-- hour, N: the time of day held from now on (night: lamps and fires instead of the sun)
+actions.hour = {
+	start = function(a)
+		hold_hour = tonumber(a[2])
+		fix_world()
+		status("hour: " .. tostring(hold_hour) .. ", now " .. level.get_time_hours())
+		return { ms = 3000 } -- the weather and the lights settle
+	end,
+	update = function(st)
+		keep_alive()
+		return time_global() - started_at >= st.ms
 	end,
 }
 

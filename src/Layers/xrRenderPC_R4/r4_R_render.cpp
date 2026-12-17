@@ -7,6 +7,7 @@
 
 #include "../xrRender/QueryHelper.h"
 #include "r4_taa.h"
+#include "r4_gpu_prof.h"
 
 IC bool pred_sp_sort(ISpatial* _1, ISpatial* _2)
 {
@@ -312,6 +313,7 @@ void r_taa_frame_end()
 
 void CRender::Render()
 {
+	gpu_prof::frame(); // r__gpu_prof: GPU time per stage (r4_gpu_prof.h)
 	// render scale: the whole frame at the render size, then stretched onto the screen (the UI comes after)
 	const bool scaled = Target->scale_begin();
 	// the camera shifted by a fraction of a pixel for the upscaler, motion vectors (r4_taa.h); Device's size is the
@@ -487,6 +489,7 @@ void CRender::Render_scene()
 	if (!split_the_scene_to_minimize_wait)
 	{
 		PIX_EVENT(DEFER_PART0_NO_SPLIT);
+		R_PROF("gbuffer");
 		// level, DO NOT SPLIT
 		Target->phase_scene_begin();
 		r_dsgraph_render_hud();
@@ -499,6 +502,7 @@ void CRender::Render_scene()
 	else
 	{
 		PIX_EVENT(DEFER_PART0_SPLIT);
+		R_PROF("gbuffer part 0");
 		// level, SPLIT
 		Target->phase_scene_begin();
 		r_dsgraph_render_graph(0);
@@ -521,6 +525,7 @@ void CRender::Render_scene()
 		RCache.set_ZB(RImplementation.Target->rt_MSAADepth->pZRT);
 	{
 		PIX_EVENT(DEFER_TEST_LIGHT_VIS);
+		R_PROF("light occlusion tests");
 		// perform tests
 		u32 count = 0;
 		light_Package& LP = Lights.package;
@@ -566,6 +571,7 @@ void CRender::Render_scene()
 	if (split_the_scene_to_minimize_wait)
 	{
 		PIX_EVENT(DEFER_PART1_SPLIT);
+		R_PROF("gbuffer part 1");
 		// skybox can be drawn here
 		
 		if (0)
@@ -600,6 +606,7 @@ void CRender::Render_scene()
 	if (Wallmarks)
 	{
 		PIX_EVENT(DEFER_WALLMARKS);
+		R_PROF("wallmarks");
 		Target->phase_wallmarks();
 
 		Wallmarks->Render(); // wallmarks has priority as normal geometry
@@ -608,6 +615,7 @@ void CRender::Render_scene()
 	// Update incremental shadowmap-visibility solver
 	{
 		PIX_EVENT(DEFER_FLUSH_OCCLUSION);
+		R_PROF("shadow caster vis flush");
 		u32 it = 0;
 		for (it = 0; it < Lights_LastFrame.size(); it++)
 		{
@@ -636,6 +644,7 @@ void CRender::Render_scene()
 	if (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF) || ash_ground_cover() >= EPS_L)
 	{
 		PIX_EVENT(DEFER_RAIN);
+		R_PROF("wet surfaces");
 		render_rain();
 	}
 
@@ -654,6 +663,7 @@ void CRender::Render_scene()
 
 		if (RImplementation.o.ssfx_sss && !Device.m_SecondViewport.IsSVPFrame())
 		{
+			R_PROF("sss");
 			static bool sss_rendered, sss_extended_rendered;
 
 			// SSS Shadows
@@ -694,6 +704,7 @@ void CRender::Render_scene()
 	if (bSUN) //bSUN && Device.dwFrame & 1 --Delayed sun update. Worth to check it in future
 	{
 		PIX_EVENT(DEFER_SUN);
+		R_PROF("sun");
 		RImplementation.stats.l_visible ++;
 		if (!ps_r2_ls_flags_ext.is(R2FLAGEXT_SUN_OLD))
 			render_sun_cascades();
@@ -708,6 +719,7 @@ void CRender::Render_scene()
 
 	{
 		PIX_EVENT(DEFER_SELF_ILLUM);
+		R_PROF("emissive");
 		Target->phase_accumulator();
 		// The sun's shadow maps leave PHASE_SMAP behind, and in it static visuals draw their position-only fast
 		// geometry, which the emissive shaders read garbage from (streaks across the screen)
@@ -740,6 +752,7 @@ void CRender::Render_scene()
 	// Lighting, non dependant on OCCQ
 	{
 		PIX_EVENT(DEFER_LIGHT_NO_OCCQ);
+		R_GPU("lights not occlusion tested");
 		Target->phase_accumulator();
 		HOM.Disable();
 		render_lights(LP_normal);
@@ -748,10 +761,12 @@ void CRender::Render_scene()
 	// Lighting, dependant on OCCQ
 	{
 		PIX_EVENT(DEFER_LIGHT_OCCQ);
+		R_GPU("lights occlusion tested");
 		render_lights(LP_pending);
 	}
 
 	{
+		R_PROF("volumetric blur");
 		if (RImplementation.o.ssfx_volumetric)
 			Target->phase_ssfx_volumetric_blur();
 	}
@@ -759,6 +774,7 @@ void CRender::Render_scene()
 	// Postprocess
 	{
 		PIX_EVENT(DEFER_LIGHT_COMBINE);
+		R_GPU("combine");
 		Target->phase_combine();
 	}
 
@@ -773,6 +789,7 @@ void CRender::Render_scene()
 void CRender::render_forward()
 {
 	PROF_EVENT();
+	R_GPU("forward");
 	VERIFY(0 == mapDistort.size() + mapHUDDistort.size());
 	RImplementation.o.distortion = RImplementation.o.distortion_enabled; // enable distorion
 

@@ -6,6 +6,7 @@
 
 #include "r4_R_sun_support.h"
 #include "r4_taa.h"
+#include "r4_gpu_prof.h"
 
 const float tweak_COP_initial_offs = 1200.f;
 const float tweak_ortho_xform_initial_offs = 1000.f; //. ?
@@ -1380,7 +1381,10 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	}
 
 	// Fill the database
-	r_dsgraph_render_subspace(cull_sector, &cull_frustum, cull_xform, cull_COP, TRUE);
+	{
+		PROF_EVENT("sun casters");
+		r_dsgraph_render_subspace(cull_sector, &cull_frustum, cull_xform, cull_COP, TRUE);
+	}
 
 	// Finalize & Cleanup
 	fuckingsun->X.D.combine = cull_xform; //*((Fmatrix*)&m_LightViewProj);
@@ -1392,6 +1396,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 		bool bSpecial = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
 		if (bNormal || bSpecial)
 		{
+			R_PROF("sun shadow map");
 			Target->phase_smap_direct(fuckingsun, SE_SUN_FAR);
 			RCache.set_xform_world(Fidentity);
 			RCache.set_xform_view(Fidentity);
@@ -1420,6 +1425,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	}
 
 	// Accumulate
+	R_PROF("sun accum");
 	Target->phase_accumulator();
 
 	if (Target->use_minmax_sm_this_frame())

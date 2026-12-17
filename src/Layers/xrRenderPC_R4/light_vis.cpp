@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "../xrRender/light.h"
 #include "../../xrEngine/cl_intersect.h"
+#include "../../xrCore/profiler.h"
 
 const u32 delay_small_min = 1;
 const u32 delay_small_max = 3;
@@ -49,6 +50,7 @@ void light::vis_prepare()
 	}
 
 	// testing
+	PROF_EVENT("count: occlusion query"); // calls per frame: lights tested
 	vis.pending = true;
 	xform_calc();
 	RCache.set_xform_world(m_xform);
@@ -85,6 +87,7 @@ void light::vis_update()
 	}
 	else
 	{
+		PROF_EVENT("count: occluded"); // calls per frame: lights found hidden
 		vis.frame2test = frame + 1;
 	}
 }
