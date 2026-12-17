@@ -103,8 +103,11 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 	STOP_PROFILE
 }
 
+u32 g_alife_switched_online = 0, g_alife_switched_offline = 0; // prof_spikes: the switch summary (alife_update_manager)
+
 void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject* object)
 {
+	g_alife_switched_online++;
 	START_PROFILE("ALife/switch/switch_online")
 #ifdef DEBUG
 //	if (psAI_Flags.test(aiALife))
@@ -117,6 +120,7 @@ void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject* object)
 
 void CALifeSwitchManager::switch_offline(CSE_ALifeDynamicObject* object)
 {
+	g_alife_switched_offline++;
 	START_PROFILE("ALife/switch/switch_offline")
 #ifdef DEBUG
 //	if (psAI_Flags.test(aiALife))

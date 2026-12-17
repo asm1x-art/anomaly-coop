@@ -200,6 +200,7 @@ extern BOOL spawn_antifreeze;
 extern BOOL spawn_antifreeze_debug;
 extern float spawn_budget_ms;
 extern float alife_sched_budget_ms;
+extern BOOL alife_switch_time_fix;
 // axr_main.script reads it: the listed actor_on_first_update listeners run one per frame after arrival (engine-perf)
 BOOL lua_first_update_defer = FALSE;
 
@@ -3262,6 +3263,8 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "spawn_budget_ms", &spawn_budget_ms, 0.f, 1000.f);
 	// ms of ALife scheduled object updates per update outside the loading screen (0 = off: objects_per_update only)
 	CMD4(CCC_Float, "alife_sched_budget_ms", &alife_sched_budget_ms, 0.f, 1000.f);
+	// the switch loop's process_time read as microseconds, as written (0 = off: the original never-stopping limit)
+	CMD4(CCC_Integer, "alife_switch_time_fix", &alife_switch_time_fix, 0, 1);
 	// [first_update_defer] in mod_system_coop.ltx: those scripts' first update one per frame after arrival (0 = off)
 	CMD4(CCC_Integer, "lua_first_update_defer", &lua_first_update_defer, 0, 1);
 
