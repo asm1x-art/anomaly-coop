@@ -1,6 +1,7 @@
 #ifndef _BITWISE_
 #define _BITWISE_
 #pragma once
+#include <emmintrin.h>
 
 // float values defines
 #define fdSGN 0x080000000 // mask for sign bit
@@ -81,20 +82,11 @@ IC u64 btwCount1(u64 v)
 
 ICF int iFloor(float x)
 {
-	int a = *(const int*)(&x);
-	int exponent = (127 + 31) - ((a >> 23) & 0xFF);
-	int r = (((u32)(a) << 8) | (1U << 31)) >> exponent;
-	exponent += 31 - 127;
-	{
-		int imask = (!(((((1 << (exponent))) - 1) >> 8) & a));
-		exponent -= (31 - 127) + 32;
-		exponent >>= 31;
-		a >>= 31;
-		r -= (imask & a);
-		r &= exponent;
-		r ^= a;
-	}
-	return r;
+	// truncate, then one down when that went up (negative with a fraction). The old bit trick shifted by 32 or more
+	// (undefined): clang vectorised it into floor(-n) = -n-1; it also gave floor(-0.0) = -1. Same as floorf for every
+	// float in int range.
+	const int i = _mm_cvtt_ss2si(_mm_set_ss(x));
+	return int(u32(i) - u32(x < float(i)));
 }
 
 /* intCeil() is a non-interesting variant, since effectively
@@ -102,21 +94,8 @@ ICF int iFloor(float x)
  */
 ICF int iCeil(float x)
 {
-	int a = (*(const int*)(&x));
-	int exponent = (127 + 31) - ((a >> 23) & 0xFF);
-	int r = (((u32)(a) << 8) | (1U << 31)) >> exponent;
-	exponent += 31 - 127;
-	{
-		int imask = (!(((((1 << (exponent))) - 1) >> 8) & a));
-		exponent -= (31 - 127) + 32;
-		exponent >>= 31;
-		a = ~((a - 1) >> 31); /* change sign */
-		r -= (imask & a);
-		r &= exponent;
-		r ^= a;
-		r = -r; /* change sign */
-	}
-	return r; /* r = (int)(ceil(f)) */
+	const int i = _mm_cvtt_ss2si(_mm_set_ss(x));
+	return int(u32(i) + u32(x > float(i))); /* r = (int)(ceil(f)) */
 }
 
 // Validity checks
