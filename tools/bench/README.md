@@ -34,6 +34,7 @@ Options: `-Exe <path>` (the exe to measure), `-Tag <name>`, `-Parts main,load_no
 - `full`: main suite (~55-60 min) + loading/memory parts (5 x ~3 min) = about 75 min.
 - `quick`: base against all new options, one repeat (~20 min) + 2 loading parts = about 25 min.
 - `smoke`: every action once (~8 min), to see that the suite works with a new build.
+- `hitches`: long frames with their cause (`prof_spikes 33`): Cordon/Garbage/Bar walks through the smart terrains, inventory/PDA, a save, a fight, level changes; walks with and without `spawn_budget_ms 8` (~40 min). `hitches_smoke`: its Cordon part (~12 min). `-Hitches <ms>` adds the hitch list to any suite.
 
 The window goes to the second monitor (SetWindowPos with SWP_ASYNCWINDOWPOS, never activated); no cursor or keyboard
 input. Results: `<Out>\<Tag>\{meta.json, main\, load_nocache_1\, ...}` with `xray.log`, `bench_results.jsonl`,
