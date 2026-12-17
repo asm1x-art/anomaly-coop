@@ -315,6 +315,16 @@ actions.console = {
 	end,
 }
 
+-- set, name: a settings set ([bench_sets], after the base set) applied now and kept, e.g. before a travel, so the
+-- level change itself runs with it (a measure step applies its own sets again)
+actions.set = {
+	start = function(a)
+		status("set " .. tostring(a[2]))
+		apply_set(a[2] or "base")
+		return nil
+	end,
+}
+
 -- travel, smart terrain: a level change to that smart terrain (another level)
 actions.travel = {
 	start = function(a)
@@ -402,6 +412,7 @@ actions.measure = {
 		end
 		if pass.phase == "run" then
 			local t = (now - pass.at) / 1000
+			pass.lua_peak = math.max(pass.lua_peak or 0, collectgarbage("count") / 1024)
 			if st.pan then
 				look(st.yaw0 + 2 * math.pi * math.min(1, t / st.seconds), st.pitch)
 				put(st.pts[1])
@@ -429,6 +440,8 @@ actions.measure = {
 			if t >= st.seconds + 1.5 then -- the engine reports once the window is over
 				result({ type = "pass", label = pass.label, place = st.name, route = st.sec, set = pass.set, rep = pass.rep,
 					seconds = st.seconds, length_m = st.len, level = level.name(), marks = st.marks,
+					lua_mb = collectgarbage("count") / 1024, lua_peak_mb = pass.lua_peak, -- the Lua heap at the end and its
+					-- peak in the pass, garbage included (lua_gc_pause)
 					npcs = (function()
 						local n = 0
 						for _ in pairs(db.OnlineStalkers or {}) do n = n + 1 end
