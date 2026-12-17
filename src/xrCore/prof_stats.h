@@ -33,6 +33,9 @@ namespace prof_stats
 	// hitch attribution (on while prof_spikes watches): what happened in a frame besides the marks, by kind (texture,
 	// visual, sound, shader, spawn, destroy, alife online/offline, lua gc) and name; a frame over prof_spikes lists them
 	XRCORE_API extern volatile bool events_on;
+	// set by the engine before frame(): the frame that just ended was drawn under the loading screen (the player does not
+	// see it stall); a spike says so in the log and in its bench line ("hidden")
+	XRCORE_API extern volatile bool frame_hidden;
 	XRCORE_API void event(const char* kind, const char* name, u64 t);
 
 	struct event_scope

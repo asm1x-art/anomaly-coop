@@ -90,6 +90,9 @@ float CALifeUpdateManager::shedule_Scale()
 	return (.5f); // (schedule_min + schedule_max)*0.5f
 }
 
+// alife_sched_budget_ms: alife_schedule_registry_inline.h (0 = off)
+float alife_sched_budget_ms = 0.f;
+
 void CALifeUpdateManager::update_switch()
 {
 	init_ef_storage();

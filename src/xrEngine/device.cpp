@@ -426,6 +426,8 @@ void mt_FreezeThread(void *ptr) {
 	}
 }
 
+extern ENGINE_API BOOL g_appLoaded; // x_ray.cpp: false while a level loads (the loading screen is drawn)
+
 void CRenderDevice::on_idle()
 {
 	FreezeTimer.Start();
@@ -437,6 +439,14 @@ void CRenderDevice::on_idle()
 	}
 
 	PROF_FRAME("X-RAY Primary thread");
+	{
+		// prof_spikes: the frame that just ended had a loading screen up at its start or its end (level load and
+		// change: !g_appLoaded; the precache frames after it: load_screen_renderer)
+		static bool hidden_at_start = false;
+		const bool hidden_now = !g_appLoaded || load_screen_renderer.b_registered;
+		prof_stats::frame_hidden = hidden_at_start || hidden_now;
+		hidden_at_start = hidden_now;
+	}
 	prof_stats::frame();
 	PROF_EVENT();
 
@@ -985,6 +995,8 @@ void CLoadScreenRenderer::stop()
 	Device.seqRender.Remove(this);
 	pApp->destroy_loading_shaders();
 	b_registered = false;
+	if (prof_stats::events_on) // prof_spikes: long frames before this line were not seen by the player
+		Msg("* [prof] loading screen off at frame %u", Device.dwFrame);
 	b_need_user_input = false;
 }
 

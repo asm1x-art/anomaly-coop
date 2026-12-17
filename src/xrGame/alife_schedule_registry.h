@@ -21,11 +21,13 @@ private:
 	{
 		u32 m_count;
 		mutable u32 m_current;
+		u64 m_deadline; // CPU::QPC() after which no more objects start (0: no limit; alife_sched_budget_ms)
 
-		IC CUpdatePredicate(const u32& count)
+		IC CUpdatePredicate(const u32& count, u64 deadline = 0)
 		{
 			m_count = count;
 			m_current = 0;
+			m_deadline = deadline;
 		}
 
 		IC bool operator()(_iterator& i, u64 cycle_count, bool) const
@@ -35,6 +37,9 @@ private:
 
 			if (m_current >= m_count)
 				return (false);
+
+			if (m_deadline && m_current && CPU::QPC() > m_deadline)
+				return (false); // the rest waits for the next update, where the iterator left off
 
 			++m_current;
 			(*i).second->m_schedule_counter = cycle_count;

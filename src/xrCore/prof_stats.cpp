@@ -35,6 +35,7 @@ namespace prof_stats
 	// the frame's events (prof_spikes on): resources loaded, objects spawned or destroyed, Lua GC; kept until the frame
 	// ends, listed when it was a spike
 	volatile bool events_on = false;
+	volatile bool frame_hidden = false;
 	struct frame_event
 	{
 		char kind[24];
@@ -382,6 +383,7 @@ namespace prof_stats
 		json_str(js, g_collecting ? "" : g_last_label);
 		json_num(js, "ms", frame_ms);
 		json_num(js, "at_s", g_collecting ? ms(now - g_begin) / 1000.0 : 0.0);
+		js += frame_hidden ? ",\"hidden\":true" : ",\"hidden\":false";
 		auto list = [&](const char* key, xr_vector<std::pair<const char*, u64>>& v, u32 max) {
 			js += ",\"";
 			js += key;
@@ -525,8 +527,8 @@ namespace prof_stats
 			std::sort(spike_marks.begin(), spike_marks.end(), by_time);
 			SYSTEMTIME st;
 			GetLocalTime(&st);
-			Msg("* [prof] spike #%u at %02u:%02u:%02u: a frame of %.1f ms, main thread marks:", ++g_spikes, st.wHour, st.wMinute,
-				st.wSecond, ms(spike_ft));
+			Msg("* [prof] spike #%u at %02u:%02u:%02u: a frame of %.1f ms%s, main thread marks:", ++g_spikes, st.wHour, st.wMinute,
+				st.wSecond, ms(spike_ft), frame_hidden ? " (under the loading screen)" : "");
 			u32 shown = 0;
 			for (auto& m : spike_marks)
 			{

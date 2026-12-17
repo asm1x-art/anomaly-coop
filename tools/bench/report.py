@@ -458,14 +458,17 @@ def hitch_section(run):
     rows = []
     for part, r in hs:
         label = r.get('label') or ''
-        if not label:
+        if r.get('hidden'):
+            where = 'under the loading screen (not seen by the player)'
+        elif not label:
             where = 'bench, between passes (after %s)' % (r.get('after') or 'the load')
         elif label.startswith(('ui_', 'save_')):
             where = 'scripted ' + label.split('.')[0]
         else:
             where = label.split('.')[0]
         by_where.setdefault(where, []).append(r.get('ms', 0))
-        rows.append((r.get('ms', 0), part['name'], label or '(between: after %s)' % (r.get('after') or 'load'),
+        rows.append((r.get('ms', 0), part['name'], ('[loading screen] ' if r.get('hidden') else '') +
+                     (label or '(between: after %s)' % (r.get('after') or 'load')),
                      r.get('at_s', 0), hitch_cause(r)))
     out.append(table(['where', 'hitches', 'worst ms', 'summed ms'],
                      [[w, len(v), fmt(max(v)), fmt(sum(v), 0)] for w, v in sorted(by_where.items(), key=lambda x: -sum(x[1]))]))

@@ -199,6 +199,9 @@ extern BOOL duplicate_story_id_crash;
 extern BOOL spawn_antifreeze;
 extern BOOL spawn_antifreeze_debug;
 extern float spawn_budget_ms;
+extern float alife_sched_budget_ms;
+// axr_main.script reads it: the listed actor_on_first_update listeners run one per frame after arrival (engine-perf)
+BOOL lua_first_update_defer = FALSE;
 
 extern float IK_CALC_DIST;
 extern float IK_CALC_SSA;
@@ -3257,6 +3260,10 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "spawn_antifreeze_debug", &spawn_antifreeze_debug, 0, 1);
 	// ms of spawns per frame before the next objects wait a frame (0 = off: all at once, as before)
 	CMD4(CCC_Float, "spawn_budget_ms", &spawn_budget_ms, 0.f, 1000.f);
+	// ms of ALife scheduled object updates per update outside the loading screen (0 = off: objects_per_update only)
+	CMD4(CCC_Float, "alife_sched_budget_ms", &alife_sched_budget_ms, 0.f, 1000.f);
+	// [first_update_defer] in mod_system_coop.ltx: those scripts' first update one per frame after arrival (0 = off)
+	CMD4(CCC_Integer, "lua_first_update_defer", &lua_first_update_defer, 0, 1);
 
 	CMD4(CCC_Float, "ik_calc_dist", &IK_CALC_DIST, 50, 150);
 	CMD4(CCC_Float, "ik_calc_ssa", &IK_CALC_SSA, 0.001f, 0.02f);

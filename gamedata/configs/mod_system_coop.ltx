@@ -444,6 +444,15 @@ check_ms = 1000          ; real ms: its health, hunger, radiation, bleeding, psi
 saves    = coop_autosave ; the only saves it makes, comma-separated: the world's (coop_sync.script AUTOSAVE); any other
                          ; save would go up as the world, so it is dropped
 
+; Hitches (engine-perf, axr_main.script): with console lua_first_update_defer 1 the actor_on_first_update listeners of
+; these scripts (file names without .script) run one per frame after the arrival frame instead of in it. Only scripts
+; whose first update nothing else waits for: bind_awr caches the vice ids, custom_functor_autoinject adds the inventory
+; functors (it queues them until then). skip_full_gc: bind_stalker's two collectgarbage("collect") after the first
+; update are skipped then (the parallel GC takes that garbage)
+[first_update_defer]
+scripts      = bind_awr, custom_functor_autoinject
+skip_full_gc = true
+
 ; Co-op: a player's own autosave «àâòî» (coop_autosave.script): one per character, each new one in the old one's
 ; place, never touching manual saves or the exit save; in a group too it is the player's own. A lone death goes back
 ; to the newest of the player's own saves, this one counted. Made only when the player is safe: alive and up, health
