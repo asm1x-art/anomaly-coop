@@ -337,6 +337,14 @@ local function on_drop(npc, item)
 	if coop.level_running and not coop.level_running() then
 		return
 	end
+	-- the server rejected it from its holder only to destroy it: the holder went offline (its things go with it)
+	-- or the thing was released or used up. Not a drop.
+	if coop.item_going and coop.item_going(item:id()) then
+		local se = alife():object(npc:id())
+		dbg("%s (%s) leaves %s (%s) to be destroyed here (holder %s): not a drop", item:name(), item:id(), npc:name(),
+			npc:id(), se and (se.online and "online" or "going offline") or "gone")
+		return
+	end
 	-- the game where it happened says it: our actor's drop, or an NPC's on a level we run (not a puppet's)
 	if npc:id() ~= AC_ID and not coop.is_authority(level.name()) then
 		return

@@ -145,6 +145,14 @@ namespace coop
 		result["age"] = age;
 		return result;
 	}
+	// coop.item_going(id): the item leaves its holder only because it or its holder is destroyed here (the holder
+	// switched offline, the item released or used up): the server's reject said so. Not a drop.
+	static bool script_item_going(xr_object_id id)
+	{
+		const CObject* O = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr;
+		return O && O->GetTmpPreDestroy();
+	}
+
 	static LPCSTR script_settings() { return world_settings().c_str(); }
 
 	void script_register(lua_State* L)
@@ -224,7 +232,8 @@ namespace coop
 			def("stand_in_peer", &script_stand_in_peer), // (object id) whose stand-in it is, 0 for none
 			def("heli_puppet", &script_heli_puppet),     // (id) a helicopter another game flies: its logic stays off here
 			def("send_object_state", &send_object_state), // (id) a shared object as we have it, for the others' copies
-			def("last_shot", &script_last_shot)          // (shooter id) { weapon, ammo, age } fired here from another game
+			def("last_shot", &script_last_shot),         // (shooter id) { weapon, ammo, age } fired here from another game
+			def("item_going", &script_item_going)        // (id) leaves its holder only to be destroyed here (offline, released)
 		];
 	}
 }
