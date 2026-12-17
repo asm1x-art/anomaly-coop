@@ -860,6 +860,9 @@
     <ClCompile Include="r4_R_render.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="r4_gpu_prof.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
     <ClCompile Include="r4_R_sun_support.cpp">
       <Filter>Core</Filter>
     </ClCompile>

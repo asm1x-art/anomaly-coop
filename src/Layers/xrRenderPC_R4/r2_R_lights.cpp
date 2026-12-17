@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../../xrCore/profiler.h"
+#include "r4_gpu_prof.h"
 
 IC bool pred_area(light* _1, light* _2)
 {
@@ -65,6 +66,7 @@ void CRender::render_lights(light_Package& LP)
 	// 1. calculate area + sort in descending order
 	// const	u16		smap_unassigned		= u16(-1);
 	{
+		PROF_EVENT("shadowed: visibility"); // the occlusion query results (R_occlusion::occq_get: wait)
 		xr_vector<light*>& source = LP.v_shadowed;
 		for (u32 it = 0; it < source.size(); it++)
 		{
@@ -138,6 +140,7 @@ void CRender::render_lights(light_Package& LP)
 		stats.s_used ++;
 
 		// generate spot shadowmap
+		R_PROF("shadow maps"); // one shadow map atlas (calls per frame: atlases)
 		Target->phase_smap_spot_clear();
 		xr_vector<light*>& source = LP.v_shadowed;
 		light* L = source.back();
@@ -161,6 +164,15 @@ void CRender::render_lights(light_Package& LP)
 			bool bSpecial = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
 			if (bNormal || bSpecial)
 			{
+				// calls per frame: shadow maps drawn, a shadowed point light is six of them (omni parts)
+				if (L->flags.type == IRender_Light::OMNIPART)
+				{
+					PROF_EVENT("count: omni part shadow");
+				}
+				else
+				{
+					PROF_EVENT("count: spot shadow");
+				}
 				stats.s_merged ++;
 				L_spot_s.push_back(L);
 				Target->phase_smap_spot(L);
@@ -190,6 +202,7 @@ void CRender::render_lights(light_Package& LP)
 			}
 			else
 			{
+				PROF_EVENT("count: shadow without casters");
 				stats.s_finalclip ++;
 			}
 			L->svis.end();
@@ -207,6 +220,7 @@ void CRender::render_lights(light_Package& LP)
 		//		if (has_point_unshadowed)	-> 	accum point unshadowed
 		if (!LP.v_point.empty())
 		{
+			R_PROF("accum point (paired)");
 			light* L = LP.v_point.back();
 			LP.v_point.pop_back();
 			L->vis_update();
@@ -222,6 +236,7 @@ void CRender::render_lights(light_Package& LP)
 		//		if (has_spot_unshadowed)	-> 	accum spot unshadowed
 		if (!LP.v_spot.empty())
 		{
+			R_PROF("accum spot (paired)");
 			light* L = LP.v_spot.back();
 			LP.v_spot.pop_back();
 			L->vis_update();
@@ -242,8 +257,11 @@ void CRender::render_lights(light_Package& LP)
 			PIX_EVENT(ACCUM_VOLUMETRIC);
 			for (u32 it = 0; it < L_spot_s.size(); it++)
 			{
-				Target->accum_spot(L_spot_s[it]);
-				render_indirect(L_spot_s[it]);
+				{
+					R_PROF("accum shadowed");
+					Target->accum_spot(L_spot_s[it]);
+					render_indirect(L_spot_s[it]);
+				}
 
 				if (RImplementation.o.advancedpp && ps_r2_ls_flags.is(R2FLAG_VOLUMETRIC_LIGHTS))
 				{
@@ -255,6 +273,7 @@ void CRender::render_lights(light_Package& LP)
 					if (RImplementation.o.ssfx_volumetric)
 						Target->set_viewport_size(HW.pContext, w / 8, h / 8);
 
+					R_PROF("volumetric");
 					Target->accum_volumetric(L_spot_s[it]);
 
 					// Restore resolution
@@ -271,6 +290,7 @@ void CRender::render_lights(light_Package& LP)
 	// Point lighting (unshadowed, if left)
 	if (!LP.v_point.empty())
 	{
+		R_PROF("accum point (rest)");
 		xr_vector<light*>& Lvec = LP.v_point;
 		for (u32 pid = 0; pid < Lvec.size(); pid++)
 		{
@@ -288,6 +308,7 @@ void CRender::render_lights(light_Package& LP)
 	// Spot lighting (unshadowed, if left)
 	if (!LP.v_spot.empty())
 	{
+		R_PROF("accum spot (rest)");
 		xr_vector<light*>& Lvec = LP.v_spot;
 		for (u32 pid = 0; pid < Lvec.size(); pid++)
 		{

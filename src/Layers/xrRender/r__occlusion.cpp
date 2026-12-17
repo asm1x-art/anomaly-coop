@@ -2,6 +2,7 @@
 #include ".\r__occlusion.h"
 
 #include "QueryHelper.h"
+#include "../../xrCore/profiler.h"
 
 R_occlusion::R_occlusion(void)
 {
@@ -110,15 +111,19 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 	Device.Statistic->RenderDUMP_Wait.Begin();
 	//while	((hr=used[ID].Q->GetData(&fragments,sizeof(fragments),D3DGETDATA_FLUSH))==S_FALSE) {
 	VERIFY2(ID<used.size(), make_string("_Pos = %d, size() = %d ", ID, used.size()));
-	while ((hr = GetData(used[ID].Q, &fragments, sizeof(fragments))) == S_FALSE)
 	{
-		if (!SwitchToThread())
-			Sleep(ps_r2_wait_sleep);
-
-		if (T.GetElapsed_ms() > 500)
+		// the CPU waits here until the GPU has drawn up to the query (this frame's): calls per frame = results read
+		PROF_EVENT("wait");
+		while ((hr = GetData(used[ID].Q, &fragments, sizeof(fragments))) == S_FALSE)
 		{
-			fragments = (occq_result)-1; //0xffffffff;
-			break;
+			if (!SwitchToThread())
+				Sleep(ps_r2_wait_sleep);
+
+			if (T.GetElapsed_ms() > 500)
+			{
+				fragments = (occq_result)-1; //0xffffffff;
+				break;
+			}
 		}
 	}
 	Device.Statistic->RenderDUMP_Wait.End();

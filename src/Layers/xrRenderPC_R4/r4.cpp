@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "r4.h"
+#include "r4_gpu_prof.h"
 #include "../xrRender/fbasicvisual.h"
 #include "../../xrEngine/xr_object.h"
 #include "../../xrEngine/CustomHUD.h"
@@ -607,6 +608,7 @@ void CRender::destroy()
 	_RELEASE(q_sync_point[i]);
 
 	HWOCC.occq_destroy();
+	gpu_prof::destroy();
 	xr_delete(Models);
 	xr_delete(Target);
 	dlss::shutdown();
