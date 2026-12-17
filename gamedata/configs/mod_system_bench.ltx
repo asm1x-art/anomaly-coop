@@ -36,13 +36,13 @@ budget   = spawn_budget_ms:8
 ; engine-perf hitch fixes (each off in base): arrival (ALife scheduled updates stop after 10 ms outside the loading
 ; screen; the listed actor_on_first_update listeners one per frame, no full GC), the ALife switch's time limit in the
 ; right units, NPC voices opened at level load (takes effect at the next level load), fewer Lua GC cycles, smaller
-; parallel GC steps
+; parallel GC steps; perf_on = the first four (gc_pause has its own pass: the stand could not tell it)
 arrive_fix = alife_sched_budget_ms:10 | lua_first_update_defer:1
 switch_fix = alife_switch_time_fix:1
 snd_pre    = snd_prefetch_voices:1
 gc_pause   = lua_gc_pause:400
 gc_step10  = lua_parallel_gcstep:10
-perf_on    = alife_sched_budget_ms:10 | lua_first_update_defer:1 | alife_switch_time_fix:1 | snd_prefetch_voices:1 | lua_gc_pause:400
+perf_on    = alife_sched_budget_ms:10 | lua_first_update_defer:1 | alife_switch_time_fix:1 | snd_prefetch_voices:1
 ; lights (suite "lights"): lbase puts back the PC test copy's own values (H:\anomaly-bench user.ltx, 2026-12-17)
 ; before every set, so one set's change never leaks into the next
 lbase        = r2_exp_donttest_shad:off | r2_sun:on | ssfx_sss_quality:6,2,1,1 | ssfx_shadows:256,1536,0 | r2_volumetric_lights:off | ssfx_shadow_cascades:20,60,160 | r__gpu_prof:1 | r__occq_nowait:0
@@ -242,7 +242,7 @@ step_9  = quit
 ; hitches: where long frames come from (prof_spikes on: every frame over 33 ms goes into the log and the results with
 ; its marks, the resources it loaded, the objects spawned or destroyed, Lua GC). Arrival after a load or a level
 ; change, long walks that bring squads online, windows opened, a save, a combat scene. The engine-perf fixes
-; (perf_on): Garbage tour off then on, Bar tour on then off; then a second Garbage arrival with them on (cold
+; (perf_on): Garbage tour off then on, Bar tour on, off, then with lua_gc_pause 400; then a second Garbage arrival with them on (cold
 ; resources already loaded once: compare its ALife/Lua marks, and arrive_bar_again for what a second visit alone gives).
 ; About 45 min
 [bench_hitches]
@@ -262,7 +262,7 @@ step_13 = measure, bench_pan_here, base, 1, arrive_gar
 step_14 = measure, bench_tour_gar, base+perf_on, 1, tour_gar
 step_15 = travel, bar_visitors
 step_16 = measure, bench_pan_here, base, 1, arrive_bar
-step_17 = measure, bench_tour_bar, perf_on+base, 1, tour_bar
+step_17 = measure, bench_tour_bar, perf_on+base+gc_pause, 1, tour_bar
 step_18 = ui, inventory, ui_inventory_bar
 step_19 = set, perf_on
 step_20 = travel, gar_smart_terrain_3_5
