@@ -27,7 +27,6 @@
 #include "CustomOutfit.h"
 #include "Bolt.h"
 #include "coop/coop_net.h"
-#include "coop/coop_world.h"
 #include "string_table.h"
 
 CInventoryOwner::CInventoryOwner()
@@ -341,6 +340,16 @@ void CInventoryOwner::OnItemTake(CInventoryItem* inventory_item)
 
 	attach(inventory_item);
 
+	// Co-op: a bolt put into a body after the death (Anomaly's death loot can make one) is our game's own as well
+	// (never in A-Life, never sent): it goes, here only, as the one held at the death (CAI_Stalker::Die)
+	const CEntityAlive* alive = smart_cast<const CEntityAlive*>(this);
+	if (coop::is_link_up() && alive && !alive->g_Alive() && !smart_cast<CActor*>(this) &&
+	    smart_cast<CBolt*>(inventory_item))
+	{
+		inventory_item->object().DestroyObject();
+		return;
+	}
+
 	if (m_tmp_active_slot_num != NO_ACTIVE_SLOT &&
 		inventory_item->CurrPlace() == eItemPlaceSlot &&
 		inventory_item->CurrSlot() == m_tmp_active_slot_num)
@@ -508,14 +517,16 @@ void CInventoryOwner::OnItemDrop(CInventoryItem* inventory_item, bool just_befor
 	CGameObject* object = smart_cast<CGameObject*>(this);
 	VERIFY(object);
 
-	// Co-op: an NPC's bolt is our game's own (spawn_supplies): out of a body it goes, here only, and the others are
-	// not told of a drop (it would lie on the ground in our game alone)
+	// Co-op: an NPC's bolt is our game's own (spawn_supplies; never in A-Life, a bolt can't be saved, so never sent):
+	// out of a body it goes, here only, and the others are not told of a drop (it would lie on the ground in our game
+	// alone). Also when it goes because CAI_Stalker::Die destroyed it.
 	const CEntityAlive* alive = smart_cast<const CEntityAlive*>(this);
-	if (!just_before_destroy && coop::is_link_up() && alive && !alive->g_Alive() && !smart_cast<CActor*>(this) &&
-	    smart_cast<CBolt*>(inventory_item) && coop::is_local_object(inventory_item->object().ID()))
+	if (coop::is_link_up() && alive && !alive->g_Alive() && !smart_cast<CActor*>(this) &&
+	    smart_cast<CBolt*>(inventory_item))
 	{
 		detach(inventory_item);
-		inventory_item->object().DestroyObject();
+		if (!just_before_destroy)
+			inventory_item->object().DestroyObject();
 		return;
 	}
 

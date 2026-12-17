@@ -227,34 +227,6 @@ namespace coop
 		return peer ? peer_name(peer) : "";
 	}
 
-	// An NPC's bolt is our game's own (CInventoryOwner::spawn_supplies, a local object): the others' copies of the
-	// body hold another bolt or none. A body keeps none in any game, so everyone finds the same things on it.
-	static void release_own_bolts(CSE_ALifeCreatureAbstract* body)
-	{
-		if (!level_running())
-			return;
-		const xr_vector<xr_object_id> children = body->children; // a release takes the bolt off the list
-		for (xr_object_id child : children)
-		{
-			CSE_ALifeDynamicObject* item = ai().alife().objects().object(child, true);
-			if (!item || !smart_cast<CSE_ALifeItemBolt*>(item) || !local_objects().count(child))
-				continue;
-			if (debug_mode)
-				Msg("[coop dbg] bolt %u of the body of %s (id=%u) released here only", child, body->name_replace(), body->ID);
-			if (!item->m_bOnline)
-				alife_rw().release(item, true); // a local object's release stays here (on_object_released)
-			else if (CObject* object = Level().Objects.net_Find(child))
-			{
-				NET_Packet E;
-				E.w_begin(M_EVENT);
-				E.w_u32(Level().timeServer());
-				E.w_u16(GE_DESTROY);
-				E.w_u32(object->ID());
-				Level().Send(E, net_flags(TRUE, TRUE));
-			}
-		}
-	}
-
 	void on_creature_death(CSE_ALifeCreatureAbstract* victim, CSE_Abstract* killer)
 	{
 		// each client has its own actor under the same id
@@ -263,9 +235,6 @@ namespace coop
 			g_remote_deaths.erase(victim->ID);
 			return;
 		}
-
-		if (is_connected())
-			release_own_bolts(victim);
 
 		if (g_remote_deaths.erase(victim->ID))
 			return;

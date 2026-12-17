@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "coop/coop_npc.h"
+#include "coop/coop_net.h"
 #include "ai_stalker.h"
 #include "../ai_monsters_misc.h"
 #include "../../weapon.h"
@@ -19,6 +20,7 @@
 #include "../../game_graph.h"
 #include "../../inventory.h"
 #include "../../artefact.h"
+#include "../../Bolt.h"
 #include "../../phmovementcontrol.h"
 #include "../../../xrServerEntities/xrserver_objects_alife_monsters.h"
 #include "../../cover_evaluators.h"
@@ -626,6 +628,17 @@ void CAI_Stalker::Die(CObject* who)
 #ifdef HOLDERCUSTOM_NEW
 	detach_Holder();
 #endif
+
+	// Co-op: an NPC's bolt is our game's own (spawn_supplies; never in A-Life, a bolt can't be saved, so never sent):
+	// the others' copies of the body hold another one or none. A body keeps none in any game, so everyone finds the
+	// same things on it. The destroy goes here only (CInventoryOwner::OnItemDrop keeps it from the drop callback).
+	if (coop::is_link_up())
+	{
+		const TIItemContainer items = inventory().m_all;
+		for (CInventoryItem* item : items)
+			if (smart_cast<CBolt*>(item))
+				item->object().DestroyObject();
+	}
 
 	//запретить использование слотов в инвенторе
 	inventory().SetSlotsUseful(false);
