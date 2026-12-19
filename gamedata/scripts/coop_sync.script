@@ -371,6 +371,55 @@ local function wrap_corpse_loot()
 end
 
 ------------------------------------------------------------------------------------------------
+-- NPCs picking things up off the ground (xr_gather_items.gather_item): a weapon is cloned into the NPC under a new id
+-- (alife_clone_weapon), anything else made anew in it, and the one on the ground released. Outside a shared scope the
+-- new one stayed in the game that made it while the release reached everyone: the others' NPC never had it. The
+-- level's authority makes it, shared; elsewhere only the scheme lets the item go (its release and the new one come).
+-- It mostly runs from the pick-up animation (state_mgr_animation_list: pickup_crouch {f = xr_gather_items.gather_item}),
+-- which holds the function itself: that reference is swapped too.
+
+local function wrap_gather_items()
+	local plain = xr_gather_items and xr_gather_items.gather_item
+	wrap(xr_gather_items, "gather_item", "xr_gather_items", function(original, npc)
+		if not coop_on() then
+			return original(npc)
+		end
+		if is_authority(level.name()) then
+			return shared(original, npc)
+		end
+		local st = db.storage[npc:id()] and db.storage[npc:id()].gather_items
+		local id = st and st.selected_id
+		if id then
+			local items = upvalue(original, "Items") -- what NPCs here are after
+			if items then
+				items[id] = nil
+			end
+			st.selected_id = nil -- the scheme resets and takes nothing
+		end
+		return original(npc)
+	end)
+	local wrapped = xr_gather_items and xr_gather_items.gather_item
+	if not (plain and wrapped ~= plain) then
+		return
+	end
+	local found = 0 -- the list loaded only now holds the wrapped one already
+	local function swap(t, depth)
+		for k, v in pairs(t) do
+			if v == plain or v == wrapped then
+				t[k] = wrapped
+				found = found + 1
+			elseif type(v) == "table" and depth < 6 then
+				swap(v, depth + 1)
+			end
+		end
+	end
+	swap(state_mgr_animation_list and state_mgr_animation_list.animations or {}, 1)
+	if found == 0 then
+		printf("! [coop] state_mgr_animation_list: no xr_gather_items.gather_item in the animations")
+	end
+end
+
+------------------------------------------------------------------------------------------------
 -- Clean-ups of the world each game would run on its own (https://app.notion.com/p/40ed89dbf39d81eab92fc869e3ff2553, old bugs): the sim master's alone,
 -- and never where a player is, whose NPCs are online in his game.
 
@@ -1126,6 +1175,7 @@ function on_game_start()
 	wrap_world_logic()
 	wrap_world_setup()
 	wrap_corpse_loot()
+	wrap_gather_items()
 	wrap_squads()
 	wrap_mutant_loot()
 	wrap_cleanups()
