@@ -197,6 +197,7 @@ void CTexture::Load()
 		return;
 	}
 
+	PROF_HITCH_EVENT("texture", cName.c_str());
 	Preload();
 	//#ifndef		DEDICATED_SERVER
 #ifndef _EDITOR

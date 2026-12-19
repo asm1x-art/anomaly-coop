@@ -103,7 +103,12 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 		o_Position))
 		return (true);
 
-	u32 const new_vertex_id = ai().level_graph().vertex(m_tNodeID, o_Position);
+	u32 new_vertex_id;
+	{
+		// prof_spikes: the search for the AI node under an object that moved (can scan far when it is off the grid)
+		PROF_HITCH_EVENT("node search", name_replace());
+		new_vertex_id = ai().level_graph().vertex(m_tNodeID, o_Position);
+	}
 	if (!m_bOnline && !ai().level_graph().inside(new_vertex_id, o_Position))
 		return (true);
 
@@ -115,6 +120,7 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 		{
 			Fvector position = o_Position;
 			u32 level_vertex_id = m_tNodeID;
+			PROF_HITCH_EVENT("alife graph change", name_replace());
 			alife().graph().change(this, m_tGraphID, tGraphID);
 			if (ai().level_graph().inside(ai().level_graph().vertex(level_vertex_id), position))
 			{
@@ -172,7 +178,12 @@ void CSE_ALifeDynamicObject::try_switch_online()
 
 void CSE_ALifeDynamicObject::try_switch_offline()
 {
-	if (!can_switch_offline())
+	bool can_offline;
+	{
+		PROF_HITCH_EVENT("can switch offline", name_replace()); // a script's say for stalkers and squads
+		can_offline = can_switch_offline();
+	}
+	if (!can_offline)
 		return;
 
 	if (!can_switch_online())

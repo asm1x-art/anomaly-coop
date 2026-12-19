@@ -5,6 +5,7 @@
 
 #include "../xrRender/dxEnvironmentRender.h"
 #include "r4_taa.h"
+#include "r4_gpu_prof.h"
 
 #define STENCIL_CULL 0
 
@@ -114,12 +115,14 @@ void CRenderTarget::phase_combine()
 
 			if (RImplementation.o.ssfx_ao && ps_ssfx_ao.y > 0)
 			{
+				R_PROF("ssfx ao");
 				ssfx_PrevPos_Requiered = true;
 				phase_ssfx_ao(); // [SSFX] - New AO Phase
 			}
 
 			if (RImplementation.o.ssfx_il && ps_ssfx_il.y > 0)
 			{
+				R_PROF("ssfx il");
 				ssfx_PrevPos_Requiered = true;
 				phase_ssfx_il(); // [SSFX] - New IL Phase
 			}
@@ -336,6 +339,7 @@ void CRenderTarget::phase_combine()
 
 	if (RImplementation.o.ssfx_ssr && !Device.m_SecondViewport.IsSVPFrame())
 	{
+		R_PROF("ssfx ssr");
 		ssfx_PrevPos_Requiered = true;
 		phase_ssfx_ssr(); // [SSFX] - New SSR Phase
 	}
@@ -435,6 +439,7 @@ void CRenderTarget::phase_combine()
 	//	combine light volume here
 	if (RImplementation.o.ssfx_volumetric)
 	{
+		R_PROF("volumetric combine");
 		if (m_bHasActiveVolumetric || m_bHasActiveVolumetric_spot)
 			phase_combine_volumetric();
 	}
@@ -457,7 +462,10 @@ void CRenderTarget::phase_combine()
 	}
 
 	// for msaa we need a resolved color buffer - Holger
-	phase_bloom(); // HDR RT invalidated here
+	{
+		R_PROF("bloom");
+		phase_bloom(); // HDR RT invalidated here
+	}
 
 	//RImplementation.rmNormal();
 	//u_setrt(rt_Generic_1,0,0,HW.pBaseZB);
@@ -510,7 +518,10 @@ void CRenderTarget::phase_combine()
 	if (!_menu_pp)
 	{
 		if (ps_sunshafts_mode == R2SS_SCREEN_SPACE || ps_sunshafts_mode == R2SS_COMBINE_SUNSHAFTS)
+		{
+			R_PROF("sunshafts");
 			phase_sunshafts();
+		}
 	}
 
 	if (RImplementation.o.ssfx_fog && ps_ssfx_fog_scattering > 0)

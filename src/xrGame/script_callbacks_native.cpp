@@ -17,6 +17,7 @@
 #include "ai_space.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
+#include "../xrCore/profiler.h"
 
 namespace
 {
@@ -129,6 +130,13 @@ namespace
 		}
 		++s.calls;
 		s.ticks += ticks;
+		// prof_spikes: a listener over 1 ms is named in a long frame's list
+		if (prof_stats::events_on && ticks * 1000 > CPU::qpc_freq)
+		{
+			string_path ev;
+			xr_sprintf(ev, "%s %s", s.callback.c_str(), s.label.c_str());
+			prof_stats::event("lua", ev, ticks);
+		}
 		if (ticks > s.max_ticks)
 			s.max_ticks = ticks;
 	}
@@ -390,6 +398,30 @@ namespace script_callbacks_native
 		script_lua_cpp::open(L); // lua_cpp on the stack
 		set_helper_flags(L, lua_gettop(L));
 		lua_pop(L, 1);
+	}
+
+	bool g_hitch_profiling = false; // the listeners are timed for prof_spikes, not for lua_prof
+
+	void hitch_watch()
+	{
+		if (g_prof_timer.active)
+			return; // lua_prof keeps its own switch while it runs
+		if (prof_stats::events_on)
+		{
+			if (!script_callbacks_native::hooks().profiling)
+			{
+				script_callbacks_native::hooks().profiling = true;
+				set_lua_flag("profiling", true);
+			}
+			g_hitch_profiling = true;
+		}
+		else if (g_hitch_profiling)
+		{
+			g_hitch_profiling = false;
+			script_callbacks_native::hooks().profiling = false;
+			set_lua_flag("profiling", false);
+			g_stats.clear();
+		}
 	}
 
 	void register_console()

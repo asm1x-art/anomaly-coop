@@ -2,6 +2,7 @@
 #include ".\r__occlusion.h"
 
 #include "QueryHelper.h"
+#include "../../xrCore/profiler.h"
 
 R_occlusion::R_occlusion(void)
 {
@@ -31,6 +32,7 @@ void R_occlusion::occq_create(u32 limit)
 
 void R_occlusion::occq_destroy()
 {
+	gen++;
 	while (!used.empty())
 	{
 		_RELEASE(used.back().Q);
@@ -110,15 +112,19 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 	Device.Statistic->RenderDUMP_Wait.Begin();
 	//while	((hr=used[ID].Q->GetData(&fragments,sizeof(fragments),D3DGETDATA_FLUSH))==S_FALSE) {
 	VERIFY2(ID<used.size(), make_string("_Pos = %d, size() = %d ", ID, used.size()));
-	while ((hr = GetData(used[ID].Q, &fragments, sizeof(fragments))) == S_FALSE)
 	{
-		if (!SwitchToThread())
-			Sleep(ps_r2_wait_sleep);
-
-		if (T.GetElapsed_ms() > 500)
+		// the CPU waits here until the GPU has drawn up to the query (this frame's): calls per frame = results read
+		PROF_EVENT("wait");
+		while ((hr = GetData(used[ID].Q, &fragments, sizeof(fragments))) == S_FALSE)
 		{
-			fragments = (occq_result)-1; //0xffffffff;
-			break;
+			if (!SwitchToThread())
+				Sleep(ps_r2_wait_sleep);
+
+			if (T.GetElapsed_ms() > 500)
+			{
+				fragments = (occq_result)-1; //0xffffffff;
+				break;
+			}
 		}
 	}
 	Device.Statistic->RenderDUMP_Wait.End();
@@ -126,7 +132,13 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 
 	if (0 == fragments) RImplementation.stats.o_culled ++;
 
-	// insert into pool (sorting in decreasing order)
+	occq_release(ID);
+	return fragments;
+}
+
+// the query back into the pool (sorted, decreasing order) and its ID free
+void R_occlusion::occq_release(u32& ID)
+{
 	_Q& Q = used[ID];
 	if (pool.empty()) pool.push_back(Q);
 	else
@@ -140,5 +152,34 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 	used[ID].Q = 0;
 	fids.push_back(ID);
 	ID = 0;
-	return fragments;
+}
+
+bool R_occlusion::occq_try_get(u32& ID, occq_result& fragments)
+{
+	if (!enabled || ID == iInvalidHandle)
+	{
+		fragments = (occq_result)-1;
+		return true;
+	}
+	if (ID >= used.size() || !used[ID].Q)
+	{
+		fragments = (occq_result)-1; // gone (the queries were re-created): counted as visible
+		return true;
+	}
+	fragments = 0;
+	const HRESULT hr = GetData(used[ID].Q, &fragments, sizeof(fragments));
+	if (hr == S_FALSE)
+		return false;
+	if (hr == D3DERR_DEVICELOST || FAILED(hr))
+		fragments = (occq_result)-1;
+	if (0 == fragments) RImplementation.stats.o_culled ++;
+	occq_release(ID);
+	return true;
+}
+
+void R_occlusion::occq_free(u32& ID)
+{
+	if (!enabled || ID == iInvalidHandle || ID >= used.size() || !used[ID].Q)
+		return;
+	occq_release(ID);
 }

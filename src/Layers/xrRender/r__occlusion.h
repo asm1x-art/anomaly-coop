@@ -42,4 +42,12 @@ public:
 	u32 occq_begin(u32& ID); // returns 'order'
 	void occq_end(u32& ID);
 	occq_result occq_get(u32& ID);
+	// r__occq_nowait: the result if the GPU has it already (true, the query freed as occq_get does), else false and the
+	// query stays for a later call; generation() changes when the queries are re-created (a held ID is void then)
+	bool occq_try_get(u32& ID, occq_result& fragments);
+	void occq_free(u32& ID); // gives a held query back unread
+	u32 generation() const { return gen; }
+private:
+	u32 gen = 0;
+	void occq_release(u32& ID);
 };

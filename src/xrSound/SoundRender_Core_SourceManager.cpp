@@ -39,12 +39,17 @@ void CSoundRender_Core::i_destroy_source(CSoundRender_Source* S)
 
 void CSoundRender_Core::i_create_all_sources()
 {
+	prefetch_sources("*.ogg");
+}
+
+u32 CSoundRender_Core::prefetch_sources(LPCSTR mask)
+{
 	PROF_EVENT();
 	CTimer T;
 	T.Start();
 
 	FS_FileSet flist;
-	FS.file_list(flist, "$game_sounds$", FS_ListFiles, "*.ogg");
+	FS.file_list(flist, "$game_sounds$", FS_ListFiles, mask);
 	const size_t sizeBefore = s_sources.size();
 
 	Lock lock;
@@ -75,5 +80,7 @@ void CSoundRender_Core::i_create_all_sources()
 
 	tbb::parallel_for_each(flist, processFile);
 
-	Msg("Finished creating %d sound sources. Duration: %d ms", s_sources.size() - sizeBefore, T.GetElapsed_ms());
+	const u32 added = u32(s_sources.size() - sizeBefore);
+	Msg("Finished creating %u sound sources (%s, %u files). Duration: %d ms", added, mask, u32(flist.size()), T.GetElapsed_ms());
+	return added;
 }

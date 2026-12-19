@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "../../xrCore/profiler.h"
 
 #include "../xrRender/ResourceManager.h"
 
@@ -409,6 +410,7 @@ void CTexture::Load()
 		return;
 	}
 
+	PROF_HITCH_EVENT("texture", cName.c_str());
 	Preload();
 
 	bool bCreateView = true;

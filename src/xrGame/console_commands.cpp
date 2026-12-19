@@ -97,6 +97,7 @@ extern float g_step_particle_distance;
 extern int psLUA_GCSTEP;
 extern int psLua_ParallelGCStep;
 extern int psLua_ParallelGC_CallAmount;
+extern int psLua_GCPause;
 extern BOOL psLua_ParallelGC_debug;
 extern BOOL psLua_ParallelGC;
 extern BOOL lua_debug;
@@ -198,6 +199,12 @@ extern BOOL duplicate_story_id_crash;
 
 extern BOOL spawn_antifreeze;
 extern BOOL spawn_antifreeze_debug;
+extern float spawn_budget_ms;
+extern float alife_sched_budget_ms;
+extern BOOL alife_switch_time_fix;
+// axr_main.script reads it: the listed actor_on_first_update listeners run one per frame after arrival (engine-perf)
+BOOL lua_first_update_defer = FALSE;
+extern BOOL snd_prefetch_voices;
 
 extern float IK_CALC_DIST;
 extern float IK_CALC_SSA;
@@ -2724,6 +2731,8 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "lua_parallel_gc_call_amount", &psLua_ParallelGC_CallAmount, 1, 50);
 	CMD4(CCC_Integer, "lua_parallel_gc_debug", &psLua_ParallelGC_debug, 0, 1);
 	CMD4(CCC_Integer, "lua_parallel_gc", &psLua_ParallelGC, 0, 1);
+	// % of the live heap at which a new Lua GC cycle starts (0 = LuaJIT's 200): fewer cycles, fewer atomic-step frames
+	CMD4(CCC_Integer, "lua_gc_pause", &psLua_GCPause, 0, 1000);
 
 	// grass hides from AI sight (grass_occlusion.h): 0 switches it off in a running game
 	CMD4(CCC_Integer, "ai_grass", &g_ai_grass, 0, 1);
@@ -3254,6 +3263,16 @@ void CCC_RegisterCommands()
 
 	CMD4(CCC_Integer, "spawn_antifreeze", &spawn_antifreeze, 0, 1);
 	CMD4(CCC_Integer, "spawn_antifreeze_debug", &spawn_antifreeze_debug, 0, 1);
+	// ms of spawns per frame before the next objects wait a frame (0 = off: all at once, as before)
+	CMD4(CCC_Float, "spawn_budget_ms", &spawn_budget_ms, 0.f, 1000.f);
+	// ms of ALife scheduled object updates per update outside the loading screen (0 = off: objects_per_update only)
+	CMD4(CCC_Float, "alife_sched_budget_ms", &alife_sched_budget_ms, 0.f, 1000.f);
+	// the switch loop's process_time read as microseconds, as written (0 = off: the original never-stopping limit)
+	CMD4(CCC_Integer, "alife_switch_time_fix", &alife_switch_time_fix, 0, 1);
+	// [first_update_defer] in mod_system_coop.ltx: those scripts' first update one per frame after arrival (0 = off)
+	CMD4(CCC_Integer, "lua_first_update_defer", &lua_first_update_defer, 0, 1);
+	// [sound_prefetch] masks (NPC voices) opened at each level load, behind the loading screen (0 = off)
+	CMD4(CCC_Integer, "snd_prefetch_voices", &snd_prefetch_voices, 0, 1);
 
 	CMD4(CCC_Float, "ik_calc_dist", &IK_CALC_DIST, 50, 150);
 	CMD4(CCC_Float, "ik_calc_ssa", &IK_CALC_SSA, 0.001f, 0.02f);

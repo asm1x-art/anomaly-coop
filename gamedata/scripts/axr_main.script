@@ -621,7 +621,81 @@ function callback_unset(name,func_or_userdata)
 	end
 end
 
+-- Hitches (engine-perf): console lua_first_update_defer 1 runs the actor_on_first_update listeners of the scripts
+-- listed in [first_update_defer] (mod_system_coop.ltx) later, one per frame from the next frame on, before that
+-- frame's actor_on_update listeners and in their own order; the others run at once as before. With skip_full_gc the
+-- full Lua collections right after the first update (bind_stalker) are skipped: the parallel GC takes that garbage.
+-- 0 = all as before. Only scripts whose first update nothing else waits for belong in the list.
+local defer_queue = {}
+local defer_frame = 0
+local real_collectgarbage
+
+local function defer_script_of(f)
+	local info = debug and debug.getinfo and debug.getinfo(f, "S")
+	local src = info and (info.source or info.short_src) or ""
+	return string.match(src, "([^\\/]+)%.script") or src
+end
+
+local function defer_restore_gc()
+	if real_collectgarbage then
+		_G.collectgarbage = real_collectgarbage
+		real_collectgarbage = nil
+	end
+end
+
+local function first_update_deferred(name, ...)
+	local listed = {}
+	for n in string.gmatch(ini_sys:r_string_ex("first_update_defer", "scripts") or "", "[^,%s]+") do
+		listed[n] = true
+	end
+	defer_queue = {}
+	for func_or_userdata, v in spairs(intercepts[name], sort_func_values_ascend) do
+		if (type(func_or_userdata) == "function") then
+			if listed[defer_script_of(func_or_userdata)] then
+				defer_queue[#defer_queue + 1] = { f = func_or_userdata, args = {...}, n = select("#", ...) }
+			else
+				func_or_userdata(...)
+			end
+		elseif (func_or_userdata[name]) then
+			func_or_userdata[name](func_or_userdata,...)
+		end
+	end
+	defer_frame = device().frame
+	if ini_sys:r_bool_ex("first_update_defer", "skip_full_gc", false) and not real_collectgarbage then
+		real_collectgarbage = _G.collectgarbage
+		_G.collectgarbage = function(opt, ...)
+			if opt == nil or opt == "collect" then
+				return 0
+			end
+			return real_collectgarbage(opt, ...)
+		end
+	end
+end
+
+local function run_deferred()
+	if device().frame <= defer_frame then
+		return
+	end
+	defer_restore_gc()
+	local d = table.remove(defer_queue, 1)
+	if d then
+		d.f(unpack(d.args, 1, d.n))
+	end
+end
+
 function make_callback(name,...)
+	if name == "actor_on_update" and (real_collectgarbage or defer_queue[1]) then
+		run_deferred()
+	elseif name == "actor_on_first_update" then
+		defer_queue = {}
+		defer_restore_gc()
+		if get_console():get_integer("lua_first_update_defer") == 1 then
+			return first_update_deferred(name, ...)
+		end
+	elseif name == "actor_on_net_destroy" then
+		defer_queue = {}
+		defer_restore_gc()
+	end
 	if native and native.enabled then
 		return native.dispatch(name,...)
 	end

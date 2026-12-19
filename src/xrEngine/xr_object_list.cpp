@@ -274,6 +274,11 @@ void CObjectList::Update(bool bForce)
 	// Destroy
 	if (!destroy_queue.empty())
 	{
+		// prof_spikes: every object tells the others it goes (net_Relcase), objects x leaving ones
+		string64 relcase_name = "";
+		if (prof_stats::events_on)
+			xr_sprintf(relcase_name, "%u objects", destroy_queue.size());
+		prof_stats::event_scope relcase_event("destroy all", relcase_name);
 		// Info
 		for (Objects::iterator oit = objects_active.begin(); oit != objects_active.end(); oit++)
 			for (int it = destroy_queue.size() - 1; it >= 0; it--)
@@ -308,6 +313,7 @@ void CObjectList::Update(bool bForce)
             if (debug_destroy)
                 Msg("Destroying object[%x][%x] [%d][%s] frame[%d]", fast_dynamic_cast<void*>(O), O, O->ID(), *O->cName(), Device.dwFrame);
 #endif // DEBUG
+			PROF_HITCH_EVENT("destroy", O->cName().c_str());
 			O->net_Destroy();
 			Destroy(O);
 		}

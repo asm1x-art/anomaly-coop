@@ -90,14 +90,56 @@ float CALifeUpdateManager::shedule_Scale()
 	return (.5f); // (schedule_min + schedule_max)*0.5f
 }
 
+// alife_sched_budget_ms: alife_schedule_registry_inline.h (0 = off)
+float alife_sched_budget_ms = 0.f;
+
+// alife_switch_time_fix: the online/offline switch loop's time limit (alife.ltx process_time, script/console
+// set_process_time) is given in microseconds, but the level iterator compares it with seconds, so it never stopped a
+// pass early (original engine too). On: the limit is read as microseconds and a pass stops after it, the rest of the
+// level's objects are checked in the next update. Loading screen frames and the first pass stay unlimited.
+BOOL alife_switch_time_fix = FALSE;
+
 void CALifeUpdateManager::update_switch()
 {
 	init_ef_storage();
 
+	if (graph().level_exists())
+	{
+		const float t = graph().process_time();
+		graph().level().set_process_time(alife_switch_time_fix ? t / 1000000.f : t);
+	}
+
+	const u64 t0 = CPU::QPC();
+	u32 checked = 0;
 	START_PROFILE("ALife/switch")
 		;
-		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
+		checked = graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
 	STOP_PROFILE
+
+	// prof_spikes: every 30 s how the switch passes went (passes, those the time limit stopped before the whole level
+	// was checked, objects switched online/offline, the longest pass), to see the limit work and NPCs still switch
+	if (prof_stats::events_on)
+	{
+		extern u32 g_alife_switched_online, g_alife_switched_offline;
+		static u32 passes = 0, cut = 0, on0 = g_alife_switched_online, off0 = g_alife_switched_offline;
+		static u64 longest = 0, since = CPU::QPC();
+		const u64 t = CPU::QPC() - t0;
+		passes++;
+		if (checked < graph().level().objects().size())
+			cut++;
+		longest = (std::max)(longest, t);
+		if (CPU::QPC() - since > 30 * CPU::qpc_freq)
+		{
+			Msg("* [prof] alife switch (time fix %s): %u passes, %u stopped by the time limit, %u online, %u offline, longest %.2f ms",
+				alife_switch_time_fix ? "on" : "off", passes, cut, g_alife_switched_online - on0,
+				g_alife_switched_offline - off0, double(longest) * 1000.0 / double(CPU::qpc_freq));
+			passes = cut = 0;
+			on0 = g_alife_switched_online;
+			off0 = g_alife_switched_offline;
+			longest = 0;
+			since = CPU::QPC();
+		}
+	}
 }
 
 void CALifeUpdateManager::update_scheduled(bool init_ef)

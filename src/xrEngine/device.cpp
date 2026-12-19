@@ -216,17 +216,39 @@ void mt_Thread(void* ptr)
 			PROF_EVENT("seqLuaGC");
 			if (psLua_ParallelGC && Device.LuaGC)
 			{
+				// prof_spikes: this frame's GC steps as one event (count, longest step, whether a cycle ended)
+				const bool timed = prof_stats::events_on;
+				const u64 gc_t0 = timed ? CPU::QPC() : 0;
+				u64 gc_longest = 0;
+				u32 gc_steps = 0;
+				bool gc_cycle = false;
 				// Do at least once
 				do
 				{
 					Device.LuaGCCount++;
-					if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
+					const u64 step_t0 = timed ? CPU::QPC() : 0;
+					const int done = Device.LuaGC();
+					if (timed)
+					{
+						gc_steps++;
+						gc_longest = (std::max)(gc_longest, CPU::QPC() - step_t0);
+					}
+					if (done == 1) // 1 informs that GC cycle is complete
 					{
 						Device.LuaGCDone = true;
+						gc_cycle = true;
 						break;
 					}
 
 				} while (Device.isRendering && Device.LuaGCCount < psLua_ParallelGC_CallAmount);
+				const u64 gc_t = timed ? CPU::QPC() - gc_t0 : 0;
+				if (timed && gc_t * 1000 > CPU::qpc_freq) // over 1 ms
+				{
+					string64 name;
+					xr_sprintf(name, "%u steps, longest %.1f ms%s", gc_steps, double(gc_longest) * 1000.0 / double(CPU::qpc_freq),
+						gc_cycle ? ", cycle ended" : "");
+					prof_stats::event("lua gc thread", name, gc_t);
+				}
 			}
 		}
 
@@ -404,6 +426,8 @@ void mt_FreezeThread(void *ptr) {
 	}
 }
 
+extern ENGINE_API BOOL g_appLoaded; // x_ray.cpp: false while a level loads (the loading screen is drawn)
+
 void CRenderDevice::on_idle()
 {
 	FreezeTimer.Start();
@@ -415,6 +439,14 @@ void CRenderDevice::on_idle()
 	}
 
 	PROF_FRAME("X-RAY Primary thread");
+	{
+		// prof_spikes: the frame that just ended had a loading screen up at its start or its end (level load and
+		// change: !g_appLoaded; the precache frames after it: load_screen_renderer)
+		static bool hidden_at_start = false;
+		const bool hidden_now = !g_appLoaded || load_screen_renderer.b_registered;
+		prof_stats::frame_hidden = hidden_at_start || hidden_now;
+		hidden_at_start = hidden_now;
+	}
 	prof_stats::frame();
 	PROF_EVENT();
 
@@ -962,6 +994,8 @@ void CLoadScreenRenderer::stop()
 	Device.seqRender.Remove(this);
 	pApp->destroy_loading_shaders();
 	b_registered = false;
+	if (prof_stats::events_on) // prof_spikes: long frames before this line were not seen by the player
+		Msg("* [prof] loading screen off at frame %u", Device.dwFrame);
 	b_need_user_input = false;
 }
 

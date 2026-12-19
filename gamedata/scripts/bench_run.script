@@ -1,0 +1,844 @@
+-- Benchmark suite (tools/bench): a game started with -bench <suite> plays [bench_<suite>] from mod_system_bench.ltx
+-- once it is in the world: fixed time and weather, the actor carried along fixed routes or turned on the spot at a
+-- fixed speed while the engine times the frames (prof_stats with a label), console settings switched between passes
+-- (A/B without a restart), a combat scene, an emission, Lua profile, memory, screenshots. Results go as JSON lines
+-- into $app_data_root$\bench_results.jsonl (the engine writes its own lines there too), progress into
+-- bench_status.txt and "[bench]" log lines; tools/bench/report.py turns them into tables.
+-- Without -bench nothing here runs.
+--
+--   AnomalyDX11.exe -bench full -start server(bench_esc/single/alife/load) client(localhost)
+
+local S = "bench"
+
+local suite = nil       -- the suite's name from the command line, false: not a bench run
+local steps = {}        -- { action, args... } from the suite's section
+local step = 0          -- the step running now
+local state = nil       -- the running step's own data
+local started_at = 0    -- time_global() the step started
+local first_update = false
+local god = false       -- the actor takes no hits and is healed every frame
+local surge_allowed = false
+local squads = {}       -- ids of the squads the combat step made
+local hold_hour = nil   -- the hour step's hour, else [bench] hour
+
+local INVALID_LVID = 4294967295
+
+local function cfg_float(key, default)
+	return ini_sys:r_float_ex(S, key) or default
+end
+
+local function cfg_string(sec, key, default)
+	return ini_sys:r_string_ex(sec, key) or default
+end
+
+function active()
+	if suite == nil then
+		suite = string.match(command_line() or "", "%-bench%s+([%w_]+)") or false
+	end
+	return suite ~= false
+end
+
+local function app_path(name)
+	return getFS():update_path("$app_data_root$", name)
+end
+
+-------------------------------------------------------------------------------
+-- output
+
+local function json_value(v)
+	local t = type(v)
+	if t == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then
+			return "null"
+		end
+		return string.format(math.floor(v) == v and "%d" or "%.3f", v)
+	elseif t == "boolean" then
+		return v and "true" or "false"
+	elseif t == "nil" then
+		return "null"
+	end
+	return '"' .. string.gsub(tostring(v), '[%c"\\]', function(c)
+		return c == '"' and '\\"' or c == "\\" and "\\\\" or " "
+	end) .. '"'
+end
+
+-- one JSON line into bench_results.jsonl: { type = ..., key = value ... } (flat)
+local function result(t)
+	local parts = {}
+	for k, v in pairs(t) do
+		parts[#parts + 1] = json_value(k) .. ":" .. json_value(v)
+	end
+	local f = io.open(app_path("bench_results.jsonl"), "a")
+	if f then
+		f:write("{", table.concat(parts, ","), "}\n")
+		f:close()
+	end
+end
+
+local function status(text)
+	printf("[bench] %s", text)
+	local f = io.open(app_path(ini_sys:r_string_ex(S, "status_file") or "bench_status.txt"), "a")
+	if f then
+		f:write(string.format("%d %s %s\n", os.time(), level.present() and level.name() or "-", text))
+		f:close()
+	end
+end
+
+local function console(cmd)
+	get_console():execute(cmd)
+end
+
+local function split(line, sep)
+	local parts = {}
+	for p in string.gmatch(line or "", "[^" .. sep .. "]+") do
+		p = p:match("^%s*(.-)%s*$")
+		if p ~= "" then
+			parts[#parts + 1] = p
+		end
+	end
+	return parts
+end
+
+local function load_steps()
+	steps = {}
+	local sec = "bench_" .. suite
+	if not ini_sys:section_exist(sec) then
+		status("no suite section " .. sec)
+		return
+	end
+	local i = 1
+	while true do
+		local line = ini_sys:r_string_ex(sec, "step_" .. i)
+		if not line then
+			break
+		end
+		steps[#steps + 1] = split(line, ",")
+		i = i + 1
+	end
+	status(string.format("suite %s: %d steps", suite, #steps))
+end
+
+-------------------------------------------------------------------------------
+-- settings sets ([bench_sets]: name = command:value | command:value ...), applied on top of the base set
+
+local function apply_set(name)
+	-- a suite may name its own base set (base_set in its section), applied first
+	local names = { ini_sys:r_string_ex(S, "base_set") or "base", name }
+	local own = suite and ini_sys:r_string_ex("bench_" .. suite, "base_set")
+	if own then
+		table.insert(names, 1, own)
+	end
+	for _, n in ipairs(names) do
+		local line = ini_sys:r_string_ex("bench_sets", n)
+		if not line then
+			status("no settings set " .. n)
+		else
+			-- the ini drops spaces and ";" starts a comment: "r__mt_cull:1|r__mt_particles:1"
+			for _, cmd in ipairs(split(line, "|")) do
+				console((string.gsub(cmd, ":", " ", 1)))
+			end
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- the world held still: time of day, weather, no emissions unless the suite starts one, the actor kept alive
+
+local function fix_world()
+	local hour = hold_hour or ini_sys:r_float_ex(S, "hour") or 12
+	local h, m = level.get_time_hours(), level.get_time_minutes()
+	-- the surge manager puts the time factor back every second, so the hour drifts: jump forward to the next
+	-- <hour>:00 when the clock has left [hour-1, hour+2)
+	if h < hour - 1 or h >= hour + 2 then
+		local delta = ((hour * 60 - (h * 60 + m)) % 1440)
+		level.change_game_time(0, math.floor(delta / 60), delta % 60)
+	end
+	level.set_weather(ini_sys:r_string_ex(S, "weather") or "w_clear1", true)
+end
+
+local function keep_alive()
+	if not god or not db.actor then
+		return
+	end
+	db.actor.health = 1
+	db.actor.power = 1
+	db.actor.radiation = -1 -- the setters add: full health, stamina, no radiation
+end
+
+-------------------------------------------------------------------------------
+-- places and moving
+
+local function snap(p)
+	local lv = level.vertex_id(p)
+	if lv and lv < INVALID_LVID then
+		local v = level.vertex_position(lv)
+		return vector():set(p.x, v.y, p.z), lv
+	end
+	return p, nil
+end
+
+-- a route section: smart (or "here"), points = dx:dz | dx:dz ... offsets from it (m), speed m/s; or seconds for a
+-- turn on the spot (pan) at the first point. Returns the points, nil and a reason when the place is not here
+local function route_points(sec)
+	local smart_name = cfg_string(sec, "smart", "here")
+	local base
+	if smart_name == "here" then
+		base = vector():set(db.actor:position())
+	else
+		local smart = SIMBOARD and SIMBOARD.smarts_by_names[smart_name]
+		if not smart then
+			return nil, "no smart terrain " .. smart_name
+		end
+		local gv = smart.m_game_vertex_id
+		if game_graph():vertex(gv):level_id() ~= game_graph():vertex(db.actor:game_vertex_id()):level_id() then
+			return nil, smart_name .. " is on another level"
+		end
+		base = vector():set(smart.position)
+	end
+	local pts, dropped = {}, 0
+	-- tour = N: from the smart terrain on through the nearest not yet visited smart terrains of this level, N of them
+	-- (up to tour_m metres): a long walk that brings squads online and offline as a player's would
+	local tour = ini_sys:r_float_ex(sec, "tour")
+	if tour and smart_name ~= "here" then
+		local lid = game_graph():vertex(db.actor:game_vertex_id()):level_id()
+		local left = {}
+		for name, sm in pairs(SIMBOARD.smarts_by_names) do
+			if name ~= smart_name and game_graph():vertex(sm.m_game_vertex_id):level_id() == lid then
+				left[#left + 1] = sm
+			end
+		end
+		table.sort(left, function(a, b) return a:name() < b:name() end) -- the same order every run
+		local max_m, len, at = ini_sys:r_float_ex(sec, "tour_m") or 2000, 0, base
+		pts[1] = snap(base)
+		for _ = 1, tour do
+			local best, bi
+			for i, sm in ipairs(left) do
+				local d = sm.position:distance_to(at)
+				if not best or d < best then
+					best, bi = d, i
+				end
+			end
+			if not bi or len + best > max_m then
+				break
+			end
+			local sm = table.remove(left, bi)
+			local q, lv = snap(vector():set(sm.position))
+			if lv then
+				pts[#pts + 1] = q
+				len = len + best
+				at = sm.position
+			else
+				dropped = dropped + 1
+			end
+		end
+		return pts, nil, dropped
+	end
+	for _, xz in ipairs(split(cfg_string(sec, "points", "0:0"), "|")) do
+		local dx, dz = xz:match("^(%-?[%d%.]+)%s*:%s*(%-?[%d%.]+)$")
+		local p = vector():set(base.x + (tonumber(dx) or 0), base.y, base.z + (tonumber(dz) or 0))
+		local q, lv = snap(p)
+		if lv or smart_name == "here" then
+			pts[#pts + 1] = q
+		else
+			dropped = dropped + 1 -- off the AI grid: inside a wall or a house, the same every run
+		end
+	end
+	if #pts == 0 then
+		return nil, "no point on the AI grid"
+	end
+	return pts, nil, dropped
+end
+
+local function look(yaw, pitch)
+	db.actor:set_actor_direction(yaw, pitch)
+end
+
+local function heading(from, to)
+	local d = vector():set(to.x - from.x, 0, to.z - from.z)
+	if d:magnitude() < 0.01 then
+		return nil
+	end
+	return -d:normalize():getH()
+end
+
+local function put(p)
+	db.actor:set_actor_position(p)
+end
+
+-------------------------------------------------------------------------------
+-- steps: start(args) -> state or nil (done at once), update(state, dt) -> true when done, finish(state)
+
+local actions = {}
+
+actions.wait = {
+	start = function(a)
+		return { ms = (tonumber(a[2]) or 5) * 1000 }
+	end,
+	update = function(st)
+		return time_global() - started_at >= st.ms
+	end,
+}
+
+-- setup: time, weather, no emissions, the actor kept alive; info about the run as the first result line
+actions.setup = {
+	start = function()
+		god = true
+		fix_world()
+		result({ type = "run", suite = suite, level = level.name(), command_line = command_line(), weather = level.get_weather(), hour = level.get_time_hours(),
+			os_time = os.time() })
+		status("setup: weather " .. tostring(level.get_weather()) .. ", hour " .. level.get_time_hours())
+		return nil
+	end,
+}
+
+-- hour, N: the time of day held from now on (night: lamps and fires instead of the sun)
+actions.hour = {
+	start = function(a)
+		hold_hour = tonumber(a[2])
+		fix_world()
+		status("hour: " .. tostring(hold_hour) .. ", now " .. level.get_time_hours())
+		return { ms = 3000 } -- the weather and the lights settle
+	end,
+	update = function(st)
+		keep_alive()
+		return time_global() - started_at >= st.ms
+	end,
+}
+
+-- console, command[, argument]: a console command
+actions.console = {
+	start = function(a)
+		local cmd = table.concat(a, " ", 2)
+		status("console: " .. cmd)
+		console(cmd)
+		return nil
+	end,
+}
+
+-- set, name: a settings set ([bench_sets], after the base set) applied now and kept, e.g. before a travel, so the
+-- level change itself runs with it (a measure step applies its own sets again)
+actions.set = {
+	start = function(a)
+		status("set " .. tostring(a[2]))
+		apply_set(a[2] or "base")
+		return nil
+	end,
+}
+
+-- travel, smart terrain: a level change to that smart terrain (another level)
+actions.travel = {
+	start = function(a)
+		local smart = SIMBOARD and SIMBOARD.smarts_by_names[a[2] or ""]
+		if not smart then
+			status("travel: no smart terrain " .. tostring(a[2]))
+			return nil
+		end
+		status("travel to " .. a[2])
+		local f = io.open(app_path("bench_resume.txt"), "w")
+		if f then
+			f:write(step, "\n")
+			f:close()
+		end
+		ChangeLevel(smart.position, smart.m_level_vertex_id, smart.m_game_vertex_id, VEC_ZERO)
+		return nil
+	end,
+}
+
+-- measure, route section, sets, repeats[, name[, marks]]: for each repeat and each settings set (interleaved, so drift in the
+-- world hits all sets alike) put the actor at the route's start, apply the set, settle, then carry it along the
+-- route (or turn it on the spot) while prof_stats times the frames; "marks" also times the engine's marks. Results
+-- are labelled <name>.<set>.r<repeat>, name defaulting to the route section
+local function pass_begin(st)
+	local pass = st.passes[st.i]
+	apply_set(pass.set)
+	fix_world()
+	keep_alive()
+	put(st.pts[1])
+	local yaw = st.pan and st.yaw0 or heading(st.pts[1], st.pts[2] or st.pts[1]) or st.yaw0
+	look(yaw, st.pitch)
+	pass.phase, pass.at = "settle", time_global()
+	pass.label = string.format("%s.%s.r%d", st.name, pass.set, pass.rep)
+end
+
+actions.measure = {
+	start = function(a)
+		local sec = a[2]
+		if not sec or not ini_sys:section_exist(sec) then
+			status("measure: no route section " .. tostring(sec))
+			return nil
+		end
+		local pts, why, dropped = route_points(sec)
+		if not pts then
+			status("measure: " .. sec .. ": " .. why)
+			result({ type = "skip", label = sec, reason = why })
+			return nil
+		end
+		local sets = split(a[3] or "base", "+ ")
+		local reps = tonumber(a[4]) or cfg_float("repeats", 2)
+		local st = { sec = sec, pts = pts, passes = {}, i = 1, marks = a[6] == "marks", name = a[5] or sec,
+			speed = ini_sys:r_float_ex(sec, "speed") or 3, pitch = math.rad(ini_sys:r_float_ex(sec, "pitch") or 0),
+			yaw0 = math.rad(ini_sys:r_float_ex(sec, "yaw") or 0), pan = ini_sys:r_float_ex(sec, "seconds") ~= nil,
+			settle = cfg_float("settle_s", 3) * 1000 }
+		-- the time the route takes at its speed: the measured window
+		local len = 0
+		for i = 2, #pts do
+			len = len + pts[i]:distance_to(pts[i - 1])
+		end
+		st.seconds = st.pan and ini_sys:r_float_ex(sec, "seconds") or math.max(5, len / st.speed)
+		st.len = len
+		for r = 1, reps do
+			for _, s in ipairs(sets) do
+				st.passes[#st.passes + 1] = { set = s, rep = r }
+			end
+		end
+		pass_begin(st)
+		status(string.format("measure %s: %d passes of %.0f s (%s, %.0f m, %d points off the AI grid dropped)", sec,
+			#st.passes, st.seconds, st.pan and "turn on the spot" or "route", len, dropped))
+		return st
+	end,
+	update = function(st, dt)
+		local pass = st.passes[st.i]
+		local now = time_global()
+		keep_alive()
+		if pass.phase == "settle" then
+			put(st.pts[1])
+			if now - pass.at >= st.settle then
+				pass.phase, pass.at = "run", now
+				pass.seg, pass.pos = 1, vector():set(st.pts[1])
+				pass.yaw = st.yaw0
+				console(string.format("prof_stats %d %s%s", math.floor(st.seconds + 0.5), pass.label, st.marks and "" or " frames"))
+			end
+			return false
+		end
+		if pass.phase == "run" then
+			local t = (now - pass.at) / 1000
+			pass.lua_peak = math.max(pass.lua_peak or 0, collectgarbage("count") / 1024)
+			if st.pan then
+				look(st.yaw0 + 2 * math.pi * math.min(1, t / st.seconds), st.pitch)
+				put(st.pts[1])
+			else
+				-- along the route at the route's speed, by small teleports (a fixed path, whatever the frame rate)
+				local left = st.speed * dt / 1000
+				while left > 0 and pass.seg < #st.pts do
+					local to = st.pts[pass.seg + 1]
+					local d = pass.pos:distance_to(to)
+					if d <= left then
+						pass.pos = vector():set(to)
+						pass.seg = pass.seg + 1
+						left = left - d
+					else
+						local dir = vector():set(to):sub(pass.pos):normalize()
+						pass.pos = vector():set(pass.pos):add(dir:mul(left))
+						left = 0
+					end
+				end
+				local p = snap(pass.pos)
+				put(p)
+				local nxt = st.pts[math.min(pass.seg + 1, #st.pts)]
+				look(heading(pass.pos, nxt) or pass.yaw, st.pitch)
+			end
+			if t >= st.seconds + 1.5 then -- the engine reports once the window is over
+				result({ type = "pass", label = pass.label, place = st.name, route = st.sec, set = pass.set, rep = pass.rep,
+					seconds = st.seconds, length_m = st.len, level = level.name(), marks = st.marks,
+					lua_mb = collectgarbage("count") / 1024, lua_peak_mb = pass.lua_peak, -- the Lua heap at the end and its
+					-- peak in the pass, garbage included (lua_gc_pause)
+					npcs = (function()
+						local n = 0
+						for _ in pairs(db.OnlineStalkers or {}) do n = n + 1 end
+						return n
+					end)() })
+				st.i = st.i + 1
+				if st.i > #st.passes then
+					return true
+				end
+				pass_begin(st)
+			end
+		end
+		return false
+	end,
+	finish = function(st)
+		apply_set("base")
+		return string.format("%d passes", #st.passes)
+	end,
+}
+
+-- combat, combat section: hostile squads spawned around the actor ([bench_combat_*]: squads, distance m), made
+-- enemies of the actor, then a wait until they are engaged; the actor takes no damage (god)
+actions.combat = {
+	start = function(a)
+		local sec = a[2] or "bench_combat"
+		local sim = alife()
+		local dist = ini_sys:r_float_ex(sec, "distance") or 35
+		local pos = db.actor:position()
+		local made = 0
+		for i, squad_sec in ipairs(split(cfg_string(sec, "squads", "bandit_sim_squad_advanced"), "+ ")) do
+			if ini_sys:section_exist(squad_sec) then
+				local ang = (i - 1) * 2.1
+				local p, lv = snap(vector():set(pos.x + math.cos(ang) * dist, pos.y, pos.z + math.sin(ang) * dist))
+				if not lv then
+					p, lv = db.actor:position(), db.actor:level_vertex_id()
+				end
+				local squad = sim:create(squad_sec, p, lv, db.actor:game_vertex_id())
+				if squad then
+					squad:create_npc(nil, p, lv, db.actor:game_vertex_id())
+					for k in squad:squad_members() do
+						local se = k.object or k.id and sim:object(k.id)
+						if se then
+							SIMBOARD:setup_squad_and_group(se)
+						end
+					end
+					squad.scripted_target = "actor"
+					squads[#squads + 1] = squad.id
+					made = made + 1
+				end
+			else
+				status("combat: no squad section " .. squad_sec)
+			end
+		end
+		status(string.format("combat: %d squads at %.0f m", made, dist))
+		return { ms = (ini_sys:r_float_ex(sec, "engage_s") or 20) * 1000 }
+	end,
+	update = function(st)
+		keep_alive()
+		-- the members come online after a few frames: make them enemies as they do
+		for _, id in ipairs(squads) do
+			local squad = alife_object(id)
+			if squad and squad.set_squad_relation then
+				squad:set_squad_relation("enemy")
+			end
+		end
+		return time_global() - started_at >= st.ms
+	end,
+	finish = function()
+		local n = 0
+		for _ in pairs(db.OnlineStalkers or {}) do n = n + 1 end
+		return string.format("%d stalkers online", n)
+	end,
+}
+
+-- combat_end: the combat step's squads removed
+actions.combat_end = {
+	start = function()
+		local sim = alife()
+		for _, id in ipairs(squads) do
+			local squad = alife_object(id)
+			if squad then
+				for k in squad:squad_members() do
+					local se = k.object or k.id and sim:object(k.id)
+					if se then
+						safe_release_manager.release(se)
+					end
+				end
+				safe_release_manager.release(squad)
+			end
+		end
+		status(string.format("combat_end: %d squads removed", #squads))
+		squads = {}
+		return nil
+	end,
+}
+
+-- surge, start|stop: an emission started or ended by hand (otherwise the suite allows none)
+actions.surge = {
+	start = function(a)
+		if a[2] == "stop" then
+			-- stop_surge() ends a running surge with kill_all_unhided(): the actor (and everyone outside) dies, even
+			-- with no hits allowed. Marked as not started first, end_surge only clears its effects and sounds
+			local sm = surge_manager.get_surge_manager()
+			sm.started = false
+			sm:end_surge(true)
+			surge_allowed = false
+		else
+			surge_allowed = true
+			surge_manager.start_surge()
+		end
+		status(string.format("surge %s: started %s", a[2] or "start", tostring(surge_manager.is_started())))
+		result({ type = "surge", action = a[2] or "start", started = surge_manager.is_started() })
+		return { ms = 2000 }
+	end,
+	update = function(st)
+		return time_global() - started_at >= st.ms
+	end,
+}
+
+-- luaprof, seconds, label: the Lua callback profile (lua_prof) into the log, after a "[bench] luaprof <label>" line
+actions.luaprof = {
+	start = function(a)
+		local s = tonumber(a[2]) or 20
+		status("luaprof " .. (a[3] or "lua"))
+		result({ type = "luaprof", label = a[3] or "lua", seconds = s, level = level.name() })
+		console("lua_prof " .. s)
+		return { ms = (s + 2) * 1000 }
+	end,
+	update = function(st)
+		keep_alive()
+		return time_global() - started_at >= st.ms
+	end,
+}
+
+-- profile, seconds, label[, sets]: prof_stats with every mark at the current spot (tree/detail draw calls, culling)
+actions.profile = {
+	start = function(a)
+		local sets = split(a[4] or "base", "+ ")
+		return { s = tonumber(a[2]) or 15, label = a[3] or "profile", sets = sets, i = 0, next_at = 0 }
+	end,
+	update = function(st)
+		keep_alive()
+		if time_global() < st.next_at then
+			return false
+		end
+		st.i = st.i + 1
+		if st.i > #st.sets then
+			return true
+		end
+		apply_set(st.sets[st.i])
+		local label = st.label .. "." .. st.sets[st.i]
+		status("profile " .. label)
+		console(string.format("prof_stats %d %s", st.s, label))
+		st.next_at = time_global() + (st.s + 3) * 1000
+		return false
+	end,
+	finish = function()
+		apply_set("base")
+	end,
+}
+
+-- mem, label: process memory (bench_mem), the engine's own counters (stat_memory, into the log) and Lua's
+actions.mem = {
+	start = function(a)
+		local label = a[2] or "mem"
+		collectgarbage("collect")
+		status("mem " .. label)
+		console("bench_mem " .. label)
+		console("stat_memory")
+		result({ type = "lua_mem", label = label, lua_mb = collectgarbage("count") / 1024, level = level.name(),
+			texture_lod = get_console():get_integer("texture_lod") })
+		return nil
+	end,
+}
+
+-- the first filled slot of shot_slots taken in hand; false when they are all empty
+local function shot_arm()
+	for n in string.gmatch(ini_sys:r_string_ex(S, "shot_slots") or "3,2", "%d+") do
+		if db.actor:item_in_slot(tonumber(n)) then
+			db.actor:activate_slot(tonumber(n))
+			return true
+		end
+	end
+	return false
+end
+
+-- shot, route section, label[, set]: a screenshot from the route's start looking its way (bench_shot names it in the
+-- results; the runner renames the file)
+actions.shot = {
+	start = function(a)
+		local sec = a[2]
+		local pts, why = sec and ini_sys:section_exist(sec) and route_points(sec)
+		if not pts then
+			status("shot: " .. tostring(sec) .. ": " .. tostring(why))
+			return nil
+		end
+		if a[4] then
+			apply_set(a[4])
+		end
+		local yaw = math.rad(ini_sys:r_float_ex(sec, "yaw") or 0)
+		if not ini_sys:r_float_ex(sec, "seconds") and pts[2] then
+			yaw = heading(pts[1], pts[2]) or yaw
+		end
+		-- a weapon in hand, or the hands shot shows nothing: the first filled slot of shot_slots; with none filled
+		-- (bench_esc has only a PDA) shot_weapon is given first and taken in hand once it arrives (update)
+		if not shot_arm() then
+			alife_create_item(ini_sys:r_string_ex(S, "shot_weapon") or "wpn_ak74", db.actor)
+		end
+		put(pts[1])
+		look(yaw, math.rad(ini_sys:r_float_ex(sec, "pitch") or 0))
+		return { pt = pts[1], yaw = yaw, pitch = math.rad(ini_sys:r_float_ex(sec, "pitch") or 0),
+			label = (a[3] or sec) .. (a[4] and ("." .. a[4]) or ""), ms = cfg_float("shot_settle_s", 3) * 1000 }
+	end,
+	update = function(st)
+		keep_alive()
+		put(st.pt)
+		look(st.yaw, st.pitch)
+		if not st.armed then
+			st.armed = shot_arm()
+		end
+		if time_global() - started_at < st.ms then
+			return false
+		end
+		console("bench_shot " .. st.label)
+		return true
+	end,
+}
+
+-- ui, inventory|pda, label: a window opened and closed again inside one prof_stats window (frames only), so the
+-- frame that opens it shows in the hitch list (prof_spikes) with what it loaded
+actions.ui = {
+	start = function(a)
+		local what = a[2] or "inventory"
+		local label = a[3] or ("ui_" .. what)
+		status("ui " .. what)
+		console(string.format("prof_stats 6 %s frames", label))
+		return { what = what, phase = 0 }
+	end,
+	update = function(st)
+		keep_alive()
+		local t = time_global() - started_at
+		local key = st.what == "pda" and key_bindings.kACTIVE_JOBS or key_bindings.kINVENTORY
+		if st.phase == 0 and t >= 1000 then
+			level.press_action(bind_to_dik(key))
+			st.phase = 1
+		elseif st.phase == 1 and t >= 1100 then
+			level.release_action(bind_to_dik(key))
+			st.phase = 2
+		elseif st.phase == 2 and t >= 4000 then
+			local hud = get_hud()
+			if hud then
+				if st.what == "pda" then hud:HidePdaMenu() else hud:HideActorMenu() end
+			end
+			st.phase = 3
+		end
+		return t >= 8000
+	end,
+}
+
+-- save, name: a game save (as an autosave would) inside one prof_stats window (frames only)
+actions.save = {
+	start = function(a)
+		local name = a[2] or "bench_hitch"
+		status("save " .. name)
+		console(string.format("prof_stats 6 save_%s frames", name))
+		return { name = name, done = false }
+	end,
+	update = function(st)
+		keep_alive()
+		local t = time_global() - started_at
+		if not st.done and t >= 1000 then
+			st.done = true
+			console("save " .. st.name)
+		end
+		return t >= 8000
+	end,
+}
+
+-- hitches[, ms]: prof_spikes on (frames over ms go into the log and the results with what ran in them); the command
+-- line's -bench_hitch_ms N wins (the server's stand runs at ~30 fps and needs a higher bar)
+actions.hitches = {
+	start = function(a)
+		local ms = tonumber(string.match(command_line() or "", "%-bench_hitch_ms%s+(%d+)") or "") or tonumber(a[2]) or 33
+		status("hitches over " .. ms .. " ms")
+		console("prof_spikes " .. ms)
+		return nil
+	end,
+}
+
+-- quit: the game ends (the runner sees it in the status file and waits for the process)
+actions.quit = {
+	start = function()
+		status("quit")
+		console("flush")
+		console("quit")
+		return nil
+	end,
+}
+
+local function next_step()
+	while true do
+		step = step + 1
+		if step > #steps then
+			status("suite done")
+			return
+		end
+		local s = steps[step]
+		local act = actions[s[1]]
+		if not act then
+			status("unknown action " .. tostring(s[1]))
+		else
+			started_at = time_global()
+			status(string.format("step %d: %s", step, table.concat(s, ", ")))
+			local ok, st = pcall(act.start, s)
+			if not ok then
+				status(string.format("step %d failed: %s", step, tostring(st)))
+				result({ type = "error", step = step, action = s[1], error = tostring(st) })
+				st = nil
+			end
+			if st then
+				st.act = act
+				state = st
+				return
+			end
+			if s[1] == "travel" and ok then
+				return -- wait for the new level
+			end
+		end
+	end
+end
+
+local last_update = 0
+
+local function actor_on_update()
+	keep_alive()
+	if not first_update or step > #steps or not state then
+		return
+	end
+	local now = time_global()
+	local dt = last_update > 0 and now - last_update or 0
+	last_update = now
+	local ok, done = pcall(state.act.update, state, dt)
+	if not ok then
+		status(string.format("step %d failed: %s", step, tostring(done)))
+		result({ type = "error", step = step, action = steps[step][1], error = tostring(done) })
+		done = true
+	end
+	if done or now - started_at > cfg_float("step_timeout_s", 1800) * 1000 then
+		local r = state.act.finish and state.act.finish(state)
+		status(string.format("step %d done%s", step, r and (": " .. r) or ""))
+		state = nil
+		next_step()
+	end
+end
+
+local function actor_on_first_update()
+	first_update = true
+	last_update = 0
+	status(string.format("in the world on %s", level.name()))
+	if #steps == 0 then
+		load_steps()
+	end
+	state = nil
+	local f = io.open(app_path("bench_resume.txt"), "r")
+	if f then
+		local n = tonumber(f:read("*l") or "")
+		f:close()
+		f = io.open(app_path("bench_resume.txt"), "w") -- emptied: the game's Lua has no os.remove
+		if f then
+			f:close()
+		end
+		if n and steps[n] and steps[n][1] == "travel" then
+			step = n
+			god = true
+			fix_world()
+			return next_step()
+		end
+	end
+	if step == 0 then
+		next_step()
+	end
+end
+
+function on_game_start()
+	if not active() then
+		return
+	end
+	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("actor_on_before_hit", function(shit, bone_id, flags)
+		if god then
+			flags.ret_value = false
+		end
+	end)
+	RegisterScriptCallback("on_before_surge", function(flags)
+		if not surge_allowed then
+			flags.allow = false
+		end
+	end)
+end

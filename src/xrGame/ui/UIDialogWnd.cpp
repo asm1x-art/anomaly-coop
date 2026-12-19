@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "uidialogwnd.h"
 #include "UICursor.h"
+#include "../../xrCore/profiler.h"
 
 CUIDialogWnd::CUIDialogWnd()
 {
@@ -54,7 +55,11 @@ CDialogHolder* CurrentDialogHolder();
 void CUIDialogWnd::ShowDialog(bool bDoHideIndicators)
 {
 	if (!IsShown())
+	{
+		// prof_spikes: a window opening (inventory, PDA, trade...) is one event of the frame, named by its class
+		PROF_HITCH_EVENT("ui open", typeid(*this).name());
 		CurrentDialogHolder()->StartDialog(this, bDoHideIndicators);
+	}
 }
 
 void CUIDialogWnd::HideDialog()

@@ -1,0 +1,313 @@
+; Benchmark suite (bench_run.script, tools/bench): a game started with -bench <suite> plays [bench_<suite>] once in
+; the world. Without -bench nothing here is used. A step is step_N = action, arguments:
+;   wait, s | setup | console, command | travel, smart terrain | quit
+;   measure, route section, sets (joined with "+", from [bench_sets]), repeats[, name[, marks]]
+;   profile, s, label[, sets] | luaprof, s, label | mem, label | shot, route section, label[, set]
+;   combat, combat section | combat_end | surge, start|stop
+; Route sections: smart = smart terrain (or "here": where the actor stands), points = dx:dz | dx:dz ... (m from the
+; smart terrain; points off the AI grid are dropped), speed = m/s, pitch/yaw = degrees; with seconds = N the actor
+; turns once on the spot at the first point instead of walking (yaw: where the turn starts).
+[bench]
+status_file     = bench_status.txt
+base_set        = base   ; applied before every set
+repeats         = 2      ; default repeats of a measure step (passes interleave: A B A B)
+settle_s        = 3      ; real s at a pass's start point before the frames are timed (streaming, LODs)
+shot_settle_s   = 3
+shot_slots      = 3,2         ; the shot step takes the first filled slot in hand (3 rifle, 2 pistol)
+shot_weapon     = wpn_ak74    ; given to the actor when all shot_slots are empty (the bench_esc save has none)
+step_timeout_s  = 1800
+hour            = 12     ; game time held near this hour
+weather         = w_clear1
+
+; settings sets: command:value | command:value ... (the ini drops spaces, so ":" stands for the space, and ";" would
+; start a comment); "base" first, then the set. Sets in steps are joined with "+"
+[bench_sets]
+base     = r__mt_cull:0 | r__mt_particles:0 | ai_mt_paths:0 | spawn_budget_ms:0 | alife_sched_budget_ms:0 | alife_switch_time_fix:0 | lua_first_update_defer:0 | snd_prefetch_voices:0 | lua_gc_pause:0 | lua_parallel_gcstep:25
+cull1    = r__mt_cull:1
+cull2    = r__mt_cull:2
+part1    = r__mt_particles:1
+paths1   = ai_mt_paths:1
+paths2   = ai_mt_paths:2
+all      = r__mt_cull:1 | r__mt_particles:1 | ai_mt_paths:1
+hands_on = hud_hands_twist:1 | hud_hands_fingers:1 | hud_hands_finger_life:1
+hands_off = hud_hands_twist:0 | hud_hands_fingers:0 | hud_hands_finger_life:0
+; spawns of a frame stop after 8 ms, the rest waits a frame (engine-hitches; 0 = all at once)
+budget   = spawn_budget_ms:8
+; engine-perf hitch fixes (each off in base): arrival (ALife scheduled updates stop after 10 ms outside the loading
+; screen; the listed actor_on_first_update listeners one per frame, no full GC), the ALife switch's time limit in the
+; right units, NPC voices opened at level load (takes effect at the next level load), fewer Lua GC cycles, smaller
+; parallel GC steps; perf_on = the first four (gc_pause has its own pass: the stand could not tell it)
+arrive_fix = alife_sched_budget_ms:10 | lua_first_update_defer:1
+switch_fix = alife_switch_time_fix:1
+snd_pre    = snd_prefetch_voices:1
+gc_pause   = lua_gc_pause:400
+gc_step10  = lua_parallel_gcstep:10
+perf_on    = alife_sched_budget_ms:10 | lua_first_update_defer:1 | alife_switch_time_fix:1 | snd_prefetch_voices:1
+; lights (suite "lights"): lbase puts back the PC test copy's own values (H:\anomaly-bench user.ltx, 2026-12-17)
+; before every set, so one set's change never leaks into the next
+lbase        = r2_exp_donttest_shad:off | r2_sun:on | ssfx_sss_quality:6,2,1,1 | ssfx_shadows:256,1536,0 | r2_volumetric_lights:off | ssfx_shadow_cascades:20,60,160 | r__gpu_prof:1 | r__occq_nowait:0
+l_notest     = r2_exp_donttest_shad:on            ; shadowed lights not occlusion tested: no CPU wait for the GPU, same picture
+l_nowait     = r__occq_nowait:1                   ; lights tested, but a result not back yet = visible, read later: no wait
+l_nosun      = r2_sun:off                         ; the sun's whole cost (measurement only)
+l_nosss      = ssfx_sss_quality:6,2,0,0           ; screen-space shadows off (measurement only)
+l_smap1024   = ssfx_shadows:256,1024,0            ; light shadow maps at most 1024 (weak PC option)
+l_casc_short = ssfx_shadow_cascades:20,50,120     ; sun cascades end closer (measurement only)
+l_vol        = r2_volumetric_lights:on            ; volumetric light from lamps on (its cost for whoever turns it on)
+
+; ---- places
+; Cordon, rookie village: houses, trees, campfire NPCs
+[bench_route_esc_village]
+smart  = esc_smart_terrain_2_12
+points = -20:-20 | 20:-20 | 20:20 | -20:20 | -20:-20
+speed  = 4
+
+[bench_pan_esc_village]
+smart   = esc_smart_terrain_2_12
+points  = 0:-15
+seconds = 20
+pitch   = 0
+
+; Garbage: open ground, hangars, many trees around
+[bench_route_gar]
+smart  = gar_smart_terrain_3_5
+points = -20:-20 | 20:-20 | 20:20 | -20:20 | -20:-20
+speed  = 4
+
+[bench_pan_gar]
+smart   = gar_smart_terrain_3_5
+points  = 0:0
+seconds = 20
+
+; Rostok, the Bar: the big camp, many NPCs online
+[bench_route_bar]
+smart  = bar_visitors
+points = -20:-20 | 20:-20 | 20:20 | -20:20 | -20:-20
+speed  = 4
+
+[bench_pan_bar]
+smart   = bar_visitors
+points  = 0:0
+seconds = 20
+
+; wherever the actor stands (combat, emission)
+[bench_pan_here]
+smart   = here
+points  = 0:0
+seconds = 20
+
+; long walks for the hitch suite: through the level's smart terrains, nearest first (tour = how many, tour_m = at most
+; this many metres), at a run's speed, so squads come online and go offline as they would for a player
+[bench_tour_esc]
+smart  = esc_smart_terrain_2_12
+tour   = 12
+tour_m = 1500
+speed  = 6
+
+[bench_tour_gar]
+smart  = gar_smart_terrain_3_5
+tour   = 12
+tour_m = 1500
+speed  = 6
+
+[bench_tour_bar]
+smart  = bar_visitors
+tour   = 10
+tour_m = 1200
+speed  = 6
+
+; ---- combat: squads spawned around the actor as enemies
+[bench_combat]
+squads   = bandit_sim_squad_advanced+army_sim_squad_advanced
+distance = 35
+engage_s = 20
+
+; ---- suites
+; full: about 60-75 min on a PC (passes 30-40 s each, two repeats)
+[bench_full]
+step_1  = wait, 10
+step_2  = setup
+step_3  = console, bench_ifloor, task4
+step_4  = mem, esc_start
+step_5  = measure, bench_route_esc_village, base+cull1+cull2+part1+paths1+paths2+all, 2
+step_6  = measure, bench_pan_esc_village, base+cull1+cull2+part1+all, 2
+step_7  = profile, 20, esc_village, base+cull1
+step_8  = shot, bench_pan_esc_village, esc_village_hands, hands_on
+step_9  = shot, bench_pan_esc_village, esc_village_hands, hands_off
+step_10 = combat, bench_combat
+step_11 = measure, bench_pan_here, base+paths1+paths2+cull1+all, 2, combat
+step_12 = luaprof, 20, combat
+step_13 = profile, 20, combat, base+paths1
+step_14 = mem, esc_combat
+step_15 = combat_end
+step_16 = surge, start
+; the surge is measured within its first ~45 s: later on the PC the screen went black and the suite stopped advancing
+step_17 = wait, 5
+step_18 = measure, bench_pan_here, base, 1, surge
+step_19 = wait, 1
+step_20 = surge, stop
+step_21 = travel, gar_smart_terrain_3_5
+step_22 = wait, 10
+step_23 = measure, bench_route_gar, base+cull1+cull2+part1+paths1+all, 2
+step_24 = measure, bench_pan_gar, base+cull1+all, 2
+step_25 = profile, 20, gar, base+cull1
+step_26 = mem, gar
+step_27 = travel, bar_visitors
+step_28 = wait, 10
+step_29 = measure, bench_route_bar, base+cull1+part1+paths1+paths2+all, 2
+step_30 = measure, bench_pan_bar, base+cull1+paths1+all, 2
+step_31 = luaprof, 20, camp_bar
+step_32 = profile, 20, bar, base+paths1
+step_33 = mem, bar
+step_34 = quit
+
+; lights: what lighting costs (tools/bench, Notion "Освещение: что стоит и как удешевить"): the A/B sets at the
+; Cordon village and the Bar at noon and at night (frame times only), then every mark and the GPU time per stage
+; (r__gpu_prof, "gpu: ..." marks) with and without the occlusion tests, and screenshots of the sets that should look
+; the same. About 40 min on a PC
+[bench_lights]
+base_set = lbase
+step_1  = wait, 10
+step_2  = setup
+step_3  = measure, bench_pan_esc_village, base+l_notest+l_nowait+l_nosun+l_nosss+l_smap1024+l_casc_short+l_vol, 2, esc_noon
+step_4  = profile, 15, esc_noon, base+l_notest+l_nowait
+step_5  = shot, bench_pan_esc_village, esc_noon, base
+step_6  = shot, bench_pan_esc_village, esc_noon, l_notest
+step_7  = hour, 22
+step_8  = wait, 10
+step_9  = measure, bench_pan_esc_village, base+l_notest+l_nowait+l_nosun+l_nosss+l_smap1024+l_vol, 2, esc_night
+step_10 = profile, 15, esc_night, base+l_notest+l_nowait
+step_11 = shot, bench_pan_esc_village, esc_night, base
+step_12 = shot, bench_pan_esc_village, esc_night, l_notest
+step_13 = travel, bar_visitors
+step_14 = wait, 10
+step_15 = measure, bench_pan_bar, base+l_notest+l_nowait+l_nosun+l_nosss+l_smap1024+l_casc_short+l_vol, 2, bar_noon
+step_16 = profile, 15, bar_noon, base+l_notest+l_nowait
+step_17 = shot, bench_pan_bar, bar_noon, base
+step_18 = shot, bench_pan_bar, bar_noon, l_notest
+step_19 = hour, 22
+step_20 = wait, 10
+step_21 = measure, bench_pan_bar, base+l_notest+l_nowait+l_nosun+l_nosss+l_smap1024+l_vol, 2, bar_night
+step_22 = profile, 15, bar_night, base+l_notest+l_nowait
+step_23 = shot, bench_pan_bar, bar_night, base
+step_24 = shot, bench_pan_bar, bar_night, l_notest
+step_25 = quit
+
+; lights_smoke: every lights step once, short (the suite itself, e.g. under Wine with -null_render)
+[bench_lights_smoke]
+base_set = lbase
+step_1  = wait, 5
+step_2  = setup
+step_3  = measure, bench_pan_esc_village, base+l_notest+l_nowait, 1, esc_noon
+step_4  = profile, 5, esc_noon, base+l_notest+l_nowait
+step_5  = shot, bench_pan_esc_village, esc_noon, l_notest
+step_6  = hour, 22
+step_7  = measure, bench_pan_esc_village, l_vol, 1, esc_night
+step_8  = travel, bar_visitors
+step_9  = wait, 5
+step_10 = hour, 22
+step_11 = profile, 5, bar_night, base
+step_12 = quit
+
+; quick: base against all, one repeat, about 15-20 min
+[bench_quick]
+step_1  = wait, 10
+step_2  = setup
+step_3  = mem, esc_start
+step_4  = measure, bench_route_esc_village, base+all, 1
+step_5  = profile, 15, esc_village, base
+step_6  = combat, bench_combat
+step_7  = measure, bench_pan_here, base+all, 1, combat
+step_8  = luaprof, 15, combat
+step_9  = combat_end
+step_10 = travel, bar_visitors
+step_11 = wait, 10
+step_12 = measure, bench_route_bar, base+all, 1
+step_13 = luaprof, 15, camp_bar
+step_14 = mem, bar
+step_15 = quit
+
+; loading and memory (the runner starts it with and without -cdb_cache and at texture_lod 0 / 2): the save load,
+; Cordon -> Garbage -> Cordon, memory after each arrival
+[bench_loadmem]
+step_1  = wait, 15
+step_2  = mem, esc_load
+step_3  = travel, gar_smart_terrain_3_5
+step_4  = wait, 15
+step_5  = mem, gar
+step_6  = travel, esc_smart_terrain_2_12
+step_7  = wait, 15
+step_8  = mem, esc_back
+step_9  = quit
+
+; hitches: where long frames come from (prof_spikes on: every frame over 33 ms goes into the log and the results with
+; its marks, the resources it loaded, the objects spawned or destroyed, Lua GC). Arrival after a load or a level
+; change, long walks that bring squads online, windows opened, a save, a combat scene. The engine-perf fixes
+; (perf_on): Garbage tour off then on, Bar tour on, off, then with lua_gc_pause 400; then a second Garbage arrival with them on (cold
+; resources already loaded once: compare its ALife/Lua marks, and arrive_bar_again for what a second visit alone gives).
+; About 45 min
+[bench_hitches]
+step_1  = setup
+step_2  = hitches, 33
+step_3  = measure, bench_pan_here, base, 1, arrive_esc
+step_4  = measure, bench_tour_esc, base+budget, 2, tour_esc
+step_5  = ui, inventory
+step_6  = ui, pda
+step_7  = ui, inventory, ui_inventory_again
+step_8  = save, bench_hitch
+step_9  = combat, bench_combat
+step_10 = measure, bench_pan_here, base, 1, combat
+step_11 = combat_end
+step_12 = travel, gar_smart_terrain_3_5
+step_13 = measure, bench_pan_here, base, 1, arrive_gar
+step_14 = measure, bench_tour_gar, base+perf_on, 1, tour_gar
+step_15 = travel, bar_visitors
+step_16 = measure, bench_pan_here, base, 1, arrive_bar
+step_17 = measure, bench_tour_bar, perf_on+base+gc_pause, 1, tour_bar
+step_18 = ui, inventory, ui_inventory_bar
+step_19 = set, perf_on
+step_20 = travel, gar_smart_terrain_3_5
+step_21 = measure, bench_pan_here, perf_on, 1, arrive_gar_on
+step_22 = save, bench_hitch_on
+step_23 = set, base
+step_24 = travel, bar_visitors
+step_25 = measure, bench_pan_here, base, 1, arrive_bar_again
+step_26 = mem, bar
+step_27 = quit
+
+; hitches_smoke: the hitch suite's Cordon part (one walk per set, the windows, a save) and one level change with the
+; engine-perf fixes on, about 18 min
+[bench_hitches_smoke]
+step_1  = setup
+step_2  = hitches, 33
+step_3  = measure, bench_tour_esc, base+budget+perf_on, 1, tour_esc
+step_4  = ui, inventory
+step_5  = ui, pda
+step_6  = save, bench_hitch
+step_7  = set, perf_on
+step_8  = travel, gar_smart_terrain_3_5
+step_9  = measure, bench_pan_here, perf_on, 1, arrive_gar_on
+step_10 = quit
+
+; smoke: every action once, short (for checking the suite itself, e.g. under Wine with -null_render)
+[bench_smoke]
+step_1  = wait, 5
+step_2  = setup
+step_3  = console, bench_ifloor, task4
+step_4  = mem, esc_start
+step_5  = measure, bench_route_esc_village, base+all, 1
+step_6  = measure, bench_pan_esc_village, base+cull1, 1
+step_7  = profile, 5, esc_village, base
+step_8  = shot, bench_pan_esc_village, esc_village_hands, hands_on
+step_9  = combat, bench_combat
+step_10 = measure, bench_pan_here, base+paths1, 1, combat
+step_11 = luaprof, 5, combat
+step_12 = combat_end
+step_13 = surge, start
+step_14 = wait, 10
+step_15 = measure, bench_pan_here, base, 1, surge
+step_16 = surge, stop
+step_17 = travel, bar_visitors
+step_18 = wait, 5
+step_19 = measure, bench_route_bar, base, 1
+step_20 = mem, bar
+step_21 = quit

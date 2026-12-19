@@ -9,6 +9,7 @@
 #include "pch_script.h"
 #include "script_storage.h"
 #include "script_thread.h"
+#include "../xrCore/profiler.h"
 #include "../xrCore/mezz_stringbuffer.h"
 #include <stdarg.h>
 #include <unordered_map>
@@ -321,6 +322,42 @@ extern int luaopen_lua_extensions(lua_State* L, bool IsDebug = false);
 extern lua_CFunction luaopen_socket_core_init();
 extern void pdebug_init_init(lua_State* L);
 
+// prof_spikes: a script's collectgarbage("collect"/"step") is one event of the frame, named by the calling script line
+static int hitch_collectgarbage(lua_State* L)
+{
+	const int n = lua_gettop(L);
+	const char* opt = (n >= 1 && lua_type(L, 1) == LUA_TSTRING) ? lua_tostring(L, 1) : "collect";
+	const bool timed = prof_stats::events_on && (!xr_strcmp(opt, "collect") || !xr_strcmp(opt, "step"));
+	string128 name = "";
+	if (timed)
+	{
+		lua_Debug ar;
+		if (lua_getstack(L, 1, &ar) && lua_getinfo(L, "Sl", &ar))
+			xr_sprintf(name, "%s %s:%d", opt, ar.short_src, ar.currentline);
+		else
+			xr_sprintf(name, "%s", opt);
+	}
+	const u64 t0 = timed ? CPU::QPC() : 0;
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, n, LUA_MULTRET);
+	if (timed)
+		prof_stats::event("lua gc", name, CPU::QPC() - t0);
+	return lua_gettop(L);
+}
+
+static void hook_collectgarbage(lua_State* L)
+{
+	lua_getglobal(L, "collectgarbage");
+	if (lua_isfunction(L, -1))
+	{
+		lua_pushcclosure(L, hitch_collectgarbage, 1);
+		lua_setglobal(L, "collectgarbage");
+	}
+	else
+		lua_pop(L, 1);
+}
+
 void disable_os_funcs(lua_State* L)
 {
 	lua_getglobal(L, "os");
@@ -446,6 +483,7 @@ void CScriptStorage::reinit()
 	bool isDebugEnabled = lua_debug;
 	luaopen_lua_extensions(lua(), isDebugEnabled);
 	disable_os_funcs(lua());
+	hook_collectgarbage(lua());
 
 	if (isDebugEnabled)
 	{

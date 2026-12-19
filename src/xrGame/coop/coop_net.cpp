@@ -14,6 +14,7 @@
 #include "coop_projectiles.h"
 #include "coop_props.h"
 #include "coop_time.h"
+#include "../../xrCore/profiler.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "Level.h"
@@ -440,6 +441,11 @@ namespace coop
 		u16 type;
 		P.r_begin(type);
 		count(g_received, g_received_bytes, type, P.B.count + sizeof(u32));
+		// prof_spikes: each server message handled is one event of the frame (type number as in coop_net.h)
+		string32 ev_name = "";
+		if (prof_stats::events_on)
+			xr_sprintf(ev_name, "type %u, %u bytes", type, P.B.count);
+		PROF_HITCH_EVENT("coop msg", ev_name);
 
 		switch (type)
 		{

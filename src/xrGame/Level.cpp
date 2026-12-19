@@ -66,6 +66,7 @@
 
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
+#include "script_callbacks_native_api.h"
 
 #ifdef DEBUG
 #include "level_debug.h"
@@ -85,6 +86,9 @@ u32 lvInterpSteps = 0;
 #ifdef SPAWN_ANTIFREEZE
 BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
+// spawn_budget_ms (console, 0 = off): once the spawns of a frame took this long, the objects not yet started (and
+// their contents) wait for the next frame, so a squad coming online is spread over frames instead of one long one
+float spawn_budget_ms = 0.f;
 static HANDLE prefetch_thread_signal;
 // set by the prefetch thread as it ends: the level frees what they share only then (it may be mid-prefetch when the
 // level goes, and would insert into a freed set)
@@ -692,6 +696,11 @@ void CLevel::ProcessSpawnEvents()
         }
 	}
 
+	const u64 budget_t0 = CPU::QPC();
+	const u64 budget = spawn_budget_ms > 0.f ? u64(double(spawn_budget_ms) * double(CPU::qpc_freq) / 1000.0) : 0;
+	xr_vector<NET_Event> deferred;
+	xr_set<u32> deferred_ids; // objects left for the next frame: their contents wait with them
+	u32 started = 0;
 	for (const auto& E : events_to_process)
 	{
 		auto data = make_intrusive<ProcessNetPacket>();
@@ -706,6 +715,26 @@ void CLevel::ProcessSpawnEvents()
 		xr_object_id parent_id;
 		shared_str section;
 		xr_object_id obj_id = GetSpawnInfo(P, parent_id, section);
+
+		if (budget)
+		{
+			const bool top = parent_id == OBJECT_ID_NONE;
+			const bool over = started && CPU::QPC() - budget_t0 > budget; // at least one object per frame
+			if ((top && over) || (!top && deferred_ids.count(u32(parent_id))))
+			{
+				deferred.push_back(E);
+				deferred_ids.insert(u32(obj_id));
+				auto it = spawn_events_data_copy.find(obj_id);
+				if (it != spawn_events_data_copy.end())
+				{
+					xrSRWLockGuard g(prefetch_lock);
+					spawn_events_data->emplace(it->first, it->second);
+				}
+				continue;
+			}
+			if (top)
+				started++;
+		}
 
 		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] spawning section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
 
@@ -746,6 +775,16 @@ void CLevel::ProcessSpawnEvents()
 		u16 dummy16;
 		P.r_begin(dummy16);
 		cl_Process_Spawn(P);
+	}
+
+	if (!deferred.empty())
+	{
+		// ahead of what came in meanwhile, in their order
+		xrSRWLockGuard g(prefetch_lock);
+		auto& q = spawn_events->queue;
+		q.insert(q.begin(), deferred.begin(), deferred.end());
+		if (spawn_antifreeze_debug)
+			Msg("[ProcessSpawnEvents] spawn_budget_ms: %u spawned, %u wait for the next frame", started, deferred.size());
 	}
 }
 #endif
@@ -1018,6 +1057,7 @@ void CLevel::MakeReconnect()
 void CLevel::OnFrame()
 {
 	PROF_EVENT("CLevel::OnFrame()");
+	script_callbacks_native::hitch_watch();
 
 #ifdef DEBUG_MEMORY_MANAGER
     debug_memory_guard __guard__;
@@ -1248,11 +1288,28 @@ int psLua_ParallelGCStep = 25;
 extern BOOL psLua_ParallelGC;
 extern BOOL psLua_ParallelGC_debug;
 
+// lua_gc_pause (0 = LuaJIT's own 200): a GC cycle starts when the heap has grown to this % of what the last cycle
+// left alive. Each cycle ends with one step that cannot be split (LuaJIT's atomic phase, 90-130 ms on the stand: it
+// walks every userdata and the tables written during the cycle), so fewer cycles = fewer such frames, for a bigger heap
+int psLua_GCPause = 0;
+
+static void apply_gc_params(lua_State* L)
+{
+	static int applied = 200;
+	const int want = psLua_GCPause ? psLua_GCPause : 200;
+	if (want != applied)
+	{
+		lua_gc(L, LUA_GCSETPAUSE, want);
+		applied = want;
+	}
+}
+
 void CLevel::script_gc()
 {
 	if (!(psLua_ParallelGC && Device.LuaGC))
 	{	
 		PROF_EVENT();	
+		apply_gc_params(ai().script_engine().lua());
 		lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLUA_GCSTEP);
 	}
 }
@@ -1270,6 +1327,7 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
+    apply_gc_params(ai().script_engine().lua());
     return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
 }
 void CLevel::LuaGCDebug()

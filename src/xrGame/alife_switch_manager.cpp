@@ -103,24 +103,30 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 	STOP_PROFILE
 }
 
+u32 g_alife_switched_online = 0, g_alife_switched_offline = 0; // prof_spikes: the switch summary (alife_update_manager)
+
 void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject* object)
 {
+	g_alife_switched_online++;
 	START_PROFILE("ALife/switch/switch_online")
 #ifdef DEBUG
 //	if (psAI_Flags.test(aiALife))
 		Msg						("[LSS][%d] Going online [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
+		PROF_HITCH_EVENT("alife online", object->name_replace());
 		object->switch_online();
 	STOP_PROFILE
 }
 
 void CALifeSwitchManager::switch_offline(CSE_ALifeDynamicObject* object)
 {
+	g_alife_switched_offline++;
 	START_PROFILE("ALife/switch/switch_offline")
 #ifdef DEBUG
 //	if (psAI_Flags.test(aiALife))
 		Msg							("[LSS][%d] Going offline [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
+		PROF_HITCH_EVENT("alife offline", object->name_replace());
 		object->switch_offline();
 	STOP_PROFILE
 }

@@ -480,6 +480,7 @@
     <ClInclude Include="blender_dlss.h" />
     <ClInclude Include="dlss.h" />
     <ClInclude Include="r4_taa.h" />
+    <ClInclude Include="r4_gpu_prof.h" />
     <ClInclude Include="blender_nightvision.h" />
     <ClInclude Include="blender_gasmask_drops.h" />
     <ClInclude Include="blender_gasmask_dudv.h" />
@@ -741,6 +742,7 @@
     <ClCompile Include="r4_rendertarget_phase_ssao.cpp" />
     <ClCompile Include="r4_R_rain.cpp" />
     <ClCompile Include="r4_R_render.cpp" />
+    <ClCompile Include="r4_gpu_prof.cpp" />
     <ClCompile Include="r4_R_sun_support.cpp" />
     <ClCompile Include="R_Backend_LOD.cpp" />
     <ClCompile Include="..\xrRenderDX10\dx10EventWrapper.cpp" />

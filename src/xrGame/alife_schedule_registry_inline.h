@@ -23,10 +23,17 @@ IC void CALifeScheduleRegistry::objects_per_update(const u32& objects_per_update
 	m_objects_per_update = objects_per_update;
 }
 
+// alife_sched_budget_ms (0 = off): outside the loading screen's frames one scheduled update stops starting objects
+// after this many ms, so the 1 s of objects_per_update 65534 after arrival (bind_stalker) spreads over updates
+extern float alife_sched_budget_ms;
+
 IC void CALifeScheduleRegistry::update()
 {
+	u64 deadline = 0;
+	if (alife_sched_budget_ms > 0.f && !Device.dwPrecacheFrame)
+		deadline = CPU::QPC() + u64(double(alife_sched_budget_ms) * double(CPU::qpc_freq) / 1000.0);
 	//	u32							count = 
-	objects().empty() ? 0 : inherited::update(CUpdatePredicate(m_objects_per_update), false);
+	objects().empty() ? 0 : inherited::update(CUpdatePredicate(m_objects_per_update, deadline), false);
 #ifdef DEBUG
 	if (psAI_Flags.test(aiALife)) {
 //		Msg						("[LSS][SU][%d : %d]",count, objects().size());

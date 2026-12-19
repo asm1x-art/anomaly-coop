@@ -5,6 +5,7 @@
 
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
+#include "../xrCore/profiler.h"
 
 //	SEEK_SET	0	File beginning
 //	SEEK_CUR	1	Current file pointer position
@@ -159,6 +160,7 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 
 void CSoundRender_Source::load(LPCSTR name)
 {
+	PROF_HITCH_EVENT("sound", name);
 	string_path fn, N;
 	xr_strcpy(N, name);
 	strlwr(N);

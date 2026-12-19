@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "ModelPool.h"
+#include "../../xrCore/profiler.h"
 
 #ifndef _EDITOR
 #include "../../xrEngine/IGame_Persistent.h"
@@ -264,6 +265,7 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 		{
 			// 2. If not found
 			bAllowChildrenDuplicate = FALSE;
+			PROF_HITCH_EVENT("visual load", low_name);
 			if (data) Base = Instance_Load(low_name, data, TRUE);
 			else Base = Instance_Load(low_name, TRUE, assert);
 			if (!Base)
@@ -277,6 +279,7 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 #endif
 		}
 		// 3. If found - return (cloned) reference
+		PROF_HITCH_EVENT("visual copy", low_name);
 		dxRender_Visual* Model = Instance_Duplicate(Base);
 		Registry.insert(mk_pair(Model, low_name));
 		return Model;
