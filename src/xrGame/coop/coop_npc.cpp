@@ -299,8 +299,20 @@ namespace coop
 					smart_cast<CInventoryItem*>(Level().Objects.net_Find(state.active_item)) : nullptr;
 				if (!item)
 					stalker->inventory().Activate(NO_ACTIVE_SLOT);
-				else if (item->object().H_Parent() == stalker && item->CurrSlot() != NO_ACTIVE_SLOT)
-					stalker->inventory().Activate(item->CurrSlot());
+				else if (item->object().H_Parent() == stalker)
+				{
+					// in the authority's game it went from the ruck to its slot first (CObjectActionShow), the one
+					// there put into the ruck; here it may still be in the ruck: the same. CurrSlot() alone can't
+					// tell: the ruck keeps the slot it had last, and activating that put the slot's item in hands
+					if (item->CurrPlace() != eItemPlaceSlot && item->BaseSlot() != NO_ACTIVE_SLOT)
+					{
+						if (CInventoryItem* slot_item = stalker->inventory().ItemFromSlot(item->BaseSlot()))
+							stalker->inventory().Ruck(slot_item);
+						stalker->inventory().Slot(item->BaseSlot(), item);
+					}
+					if (item->CurrPlace() == eItemPlaceSlot)
+						stalker->inventory().Activate(item->CurrSlot());
+				}
 			}
 		}
 
