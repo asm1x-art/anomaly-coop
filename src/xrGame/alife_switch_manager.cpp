@@ -16,6 +16,7 @@
 #include "xrserver.h"
 #include "ai_space.h"
 #include "level_graph.h"
+#include "coop/coop_world.h"
 
 #ifdef DEBUG
 #	include "level.h"
@@ -88,6 +89,7 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 			m_saved_chidren.end()
 		);
 
+		coop::begin_switch_offline(); // its things leave it and come back: not moves for the others
 		server().Perform_destroy(object, net_flags(TRUE,TRUE));
 		VERIFY(object->children.empty());
 
@@ -100,6 +102,7 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 #endif
 
 		object->add_offline(m_saved_chidren, update_registries);
+		coop::end_switch_offline();
 	STOP_PROFILE
 }
 

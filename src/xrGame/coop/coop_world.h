@@ -63,6 +63,12 @@ namespace coop
 	// level's objects with bReady still true: the actor's whole inventory gets detached, and was sent as dropped on
 	// the ground. Between on and off nothing is sent; world_ready() is false.
 	void set_removing_objects(bool on);
+	// CALifeSwitchManager::remove_online: an object going offline here. Its server destroys it (Perform_destroy
+	// rejects each thing it holds: "to the ground") and puts its things back on it offline ("back to the holder").
+	// Sent, a game where it is still online dropped its things for real at the first and skipped the second: an NPC
+	// going offline in one game lost its weapon and PDA in another. Between begin and end no thing's move is sent.
+	void begin_switch_offline();
+	void end_switch_offline();
 
 	// sends an object to the others as a whole, as when our actor takes something new
 	void share_object(CSE_ALifeDynamicObject* object);

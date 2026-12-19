@@ -56,6 +56,12 @@ namespace coop
 	static xr_set<xr_object_id> g_remote_releases;
 	// and for items we asked to be dropped out of an online holder
 	static xr_set<xr_object_id> g_remote_drops;
+	// and items we asked an online holder to take off the ground: item -> holder
+	static xr_map<xr_object_id, xr_object_id> g_remote_takes;
+	// > 0 while an object goes offline here: its things leave it and come back (begin_switch_offline)
+	static u32 g_switching_offline = 0;
+	void begin_switch_offline() { ++g_switching_offline; }
+	void end_switch_offline() { if (g_switching_offline) --g_switching_offline; }
 	// set while we change A-Life on behalf of another client, so hooks don't echo it back
 	static bool g_applying = false;
 	static xr_map<xr_string, u32> g_skip_logs; // reason -> times logged
@@ -486,7 +492,15 @@ namespace coop
 
 	void on_item_attached(CSE_Abstract& parent, CSE_ALifeInventoryItem* item)
 	{
-		if (!should_send() || is_shadow(&parent))
+		auto take = g_remote_takes.find(item->base()->ID);
+		if (take != g_remote_takes.end())
+		{
+			const bool ours = take->second == parent.ID;
+			g_remote_takes.erase(take);
+			if (ours)
+				return; // another game's take, applied here
+		}
+		if (g_switching_offline || !should_send() || is_shadow(&parent))
 			return;
 		// where our actor took it from; not a thing a player gave us (it left their shadow)
 		if (is_actor(&parent))
@@ -770,7 +784,7 @@ namespace coop
 		}
 		if (g_remote_drops.erase(item->base()->ID))
 			return;
-		if (!should_send() || is_shadow(&parent) || local_objects().count(item->base()->ID))
+		if (g_switching_offline || !should_send() || is_shadow(&parent) || local_objects().count(item->base()->ID))
 			return;
 		if (is_actor(&parent)) // the server entities are as the objects were last frame (CLevel::net_Update)
 			send_item_state(smart_cast<CSE_ALifeDynamicObject*>(item->base())); // as it leaves us, first
@@ -959,7 +973,21 @@ namespace coop
 			// the ground and hands them over; something put out of a shadow into a box next to us):
 			// recreate it, same id, right inside the holder.
 			if (object->m_bOnline)
-				return skip("move", id, "both it and its new holder are online here");
+			{
+				// On the ground online here too (an NPC next to both of us picked it up there): the holder takes it
+				// here as well. Out of another online holder it would need a transfer: not yet.
+				if (object->ID_Parent != NO_ID)
+					return skip("move", id, "both it and its new holder are online here, it in another holder");
+				g_remote_takes[id] = target->ID;
+				NET_Packet E;
+				CGameObject::u_EventGen(E, GE_OWNERSHIP_TAKE, target->ID);
+				E.w_u32(id);
+				CGameObject::u_EventSend(E);
+				if (debug_mode)
+					Msg("[coop dbg] %s (id=%u), online here, taken off the ground by %s (id=%u) as in another game",
+					    object->name_replace(), id, target->name_replace(), target->ID);
+				return;
+			}
 			respawn_into(object, target);
 			return;
 		}
