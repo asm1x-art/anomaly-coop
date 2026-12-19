@@ -221,6 +221,9 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - Hands shots without input: reset the actor's position (set_actor_position) before each pose and walk backwards (kBACK); walking forward runs into a fence, and Anomaly lowers the weapon near obstacles.
 - A weapon in a test series reloads only with spare ammo in the inventory: give ammo boxes first.
 - Killing NPCs online on the bot stand: a stand script spawns stalkers next to the bot inside `coop.begin_shared()`/`end_shared()` (every game gets them), then `o:kill(o)` and lists each body's bolts with `iterate_inventory` and `alife_object(id)`.
+- A lone death's restore shows "N elsewhere" for a thing the player dropped on purpose after the save it goes back to: the world keeps it where it lies, not a loss. The dropfix stand's zz_dropcheck drops a medkit 45 s after its marker files (`dropcheck_*.txt`) are cleared, so a phase started with them cleared shows "1 elsewhere" once.
+- A death with a weapon in the active slot: vanilla `CActor::Die` drops it (`SetDropManual`), and the Lua `coop_dropped` for it can go out while the world downloads (the level still runs); the reload puts it back ("N back, 0 elsewhere"). Harmless: the master's `release_dropped` forgets an entry whose thing has a parent again.
+- Deaths without a host on the same world: stop coop-server, start it again on the same `data_dir` with no `[host]` section (dropfix `tools/next.sh start <tag> nohost <off|on> keep`); a bot's game becomes the master and uploads the world on its level changes.
 
 ## Git
 - Commit as the configured git user. No AI attribution anywhere: no Co-Authored-By trailers, no "Generated with" lines, no AI mention in messages, PRs or branch names.
