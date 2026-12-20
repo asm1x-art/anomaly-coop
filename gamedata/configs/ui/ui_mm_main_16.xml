@@ -1,7 +1,7 @@
 <w>
   	<background x="0" y="0" width="1920" height="768">
 		<auto_static x="0" y="0" width="1024" height="768" stretch="1">
-			<texture x="0" y="0" width="1920" height="1080">ui\grim_raid</texture>
+			<texture x="0" y="0" width="2560" height="1440">ui\coop\menu_bg</texture>
 		</auto_static>
 		
 		
@@ -14,7 +14,7 @@
 	<shniaga_wnd x="69" y="295" width="270" height="440">
 		<buttons_region x="0" y="0" width="270" height="440" vert_interval="0" always_show_scroll="false"/>
 		<shniaga x="0" y="0" width="270" height="50" stretch="1">
-			<texture x="0" y="0" width="720" height="100" a="255" r="230" g="108" b="44">ui\ui_mm_slider</texture>
+			<texture x="0" y="0" width="1096" height="244" a="255" r="255" g="255" b="255">ui\coop\menu_slider</texture>
 			<magnifire x="0" y="0" width="270" height="50" stretch="1">
 				<texture x="0" y="0" width="720" height="100">ui\ui_magnifier2</texture>
 				<y_offset>0</y_offset>
