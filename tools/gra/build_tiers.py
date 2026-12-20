@@ -38,6 +38,12 @@ def mod_files(mo2, mod):
     return out
 
 
+def mod_archives(mo2, mod):
+    """the archives a mod ships ready-made beside its gamedata"""
+    root = os.path.join(mo2, mod, "db", "mods")
+    return [os.path.join(root, n) for n in sorted(os.listdir(root))] if os.path.isdir(root) else []
+
+
 def allowed(rel):
     """a picture and nothing else: textures, models, particles.xr, a level's grass and terrain texture"""
     try:
@@ -103,15 +109,21 @@ def plan(mo2, loose_dirs):
             key = group[mod] if mod_tiers == TIER_IDS else " ".join(mod_tiers)
             cid, title = T.COMPONENTS[key]
             c = components.setdefault(cid, {"title": title, "tiers": mod_tiers if mod_tiers != TIER_IDS else TIER_IDS,
-                                            "files": [], "mods": set()})
+                                            "files": [], "archives": [], "mods": set()})
             full = files[mod][rel]
             c["files"].append((rel, full, os.path.getsize(full), mod))
             c["mods"].add(mod)
+    for m in T.MODS:
+        for db in mod_archives(mo2, m["mod"]):
+            key = m["group"] if m["tiers"] == T.ALL else m["tiers"]
+            components[T.COMPONENTS[key][0]]["archives"].append(db)
 
     tiers = {tier: sorted(cid for cid, c in components.items() if tier in c["tiers"]) for tier in TIER_IDS}
     # the partition holds: within a tier no path twice
     for tier, cids in tiers.items():
         paths = [f[0] for cid in cids for f in components[cid]["files"]]
+        paths += [name for cid in cids for db in components[cid]["archives"]
+                  for name, *_ in db_list.table(db) if not name.endswith("/")]
         assert len(paths) == len(set(paths)), tier
     return components, tiers, notes
 
@@ -151,6 +163,8 @@ def cmd_plan(components, tiers, notes, files_out):
             if m["mod"] in by_mod:
                 n, size, kinds = by_mod[m["mod"]]
                 print(f"    {n:5d} files {size / 2**20:8.0f} MiB  {m['mod']}  {kinds}")
+        for db in c["archives"]:
+            print(f"    archive as it is {os.path.getsize(db) / 2**20:8.0f} MiB  {os.path.basename(db)}")
     print()
     for t in T.TIERS:
         cids = tiers[t["id"]]
@@ -261,6 +275,11 @@ def cmd_build(components, tiers, stage, out, converter, sample_mb):
             # the archive lists exactly the files given, with their sizes
             packed = {name_: real for name_, real, _, _, _ in db_list.table(db) if not name_.endswith("/")}
             assert packed == {rel: size_ for rel, _, size_ in group}, db
+            sizes[cid] += os.path.getsize(db)
+        for src in c["archives"]:
+            db = os.path.join(dest, f"{cid}_{os.path.basename(src)}")
+            print(f"{src} -> {db}", flush=True)
+            shutil.copyfile(src, db)
             sizes[cid] += os.path.getsize(db)
     path = os.path.join(out, "tiers.json")
     with open(path, "w", encoding="utf-8", newline="\n") as f:

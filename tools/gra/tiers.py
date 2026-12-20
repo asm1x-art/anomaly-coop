@@ -17,6 +17,7 @@ ALL = "low mid high"
 
 # The mods in Mod Organizer's priority (GRA 2.5, the same in the three profiles), lowest first: a later mod's file wins.
 # tiers: who gets the mod; group: the component its files shared by every tier go to (world, models, ui).
+# Archives a mod ships itself (db\mods\*.db beside its gamedata) go into its component as they are.
 MODS = [
     # grass of the New Levels (grimwood, poselok_ug, promzona): level.details + build_details, the same for everyone
     {"mod": "[Локация] Gardener of the Zone", "tiers": ALL, "group": "world"},
@@ -37,7 +38,8 @@ MODS = [
     {"mod": "[Ретекстур_S] Misery Terrain Textures 2.8 up", "tiers": ALL, "group": "world"},
     {"mod": "[Ретекстур_в2] Штрих от Шабаша", "tiers": "mid high", "group": "world"},
     {"mod": "[Фикс] for Burnt Fuzz", "tiers": ALL, "group": "models"},
-    # particles: one particles.xr replacing vanilla's (every vanilla name configs, scripts and gamemtl.xr use is in it)
+    # particles: one particles.xr replacing vanilla's (every vanilla name configs, scripts and gamemtl.xr use is in it);
+    # its textures are in archives of its own. Six of them do not exist (expl_air_*, huge_explo_06, ayykyu_fx\*): no group uses them
     {"mod": "[Эффекты_в1] Cinem VFX 3.7 (Ex_Heavy)", "tiers": "mid high", "group": "world"},
     {"mod": "[Интерфейс] High_Resolution_PDA_Maps", "tiers": ALL, "group": "ui"},
     {"mod": "[Интерфейс] Viewport_Loading_Screens", "tiers": ALL, "group": "ui"},

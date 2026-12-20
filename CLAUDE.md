@@ -91,6 +91,8 @@ Each branch is checked out as its own git worktree next to this folder (`xray-mo
 - `CInventoryItem::CurrSlot()` keeps the last slot after `CInventory::Ruck`: "in a slot" is `CurrPlace() == eItemPlaceSlot`. A puppet NPC told the authority's item in hands activated `CurrSlot()` of an item in its ruck and kept the slot's own item in hands (or none); now it moves the item into its slot first, as `CObjectActionShow` does. Until 2026-12-19.
 - Vanilla scripts and configs are in the game's `db` archives: `tools/gra/db_list.py` reads the file table; file data is LZO1X (python `lzo.decompress(b"\xf0" + size as 4 bytes big-endian + data)`).
 - Anomaly's Lua `printf` formats `%d` wrongly (prints `%d` or a wrapped number): use `%s`.
+- Black squares instead of particles = missing particle textures ("Can't find texture" in the log). A GRA mod may ship
+  files in its own `db\mods\*.db` beside `gamedata`; `tools/gra/build_tiers.py` packs those archives as they are.
 
 ## Linux build (dev server, clang-cl + lld-link)
 - Generator: `python3 tools/linux-build/gen_ninja.py` then `ninja -C _build/linux -k 0`; state and next steps in `tools/linux-build/STATE.md`.
