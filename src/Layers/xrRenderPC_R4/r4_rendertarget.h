@@ -132,6 +132,7 @@ public:
 
 	ref_rt rt_dof;
 	ref_rt rt_ui_pda;
+	ref_rt rt_ui_watch; // the wrist watch's screen, like rt_ui_pda
 
 	ref_rt rt_blur_h_2;
 	ref_rt rt_blur_2;

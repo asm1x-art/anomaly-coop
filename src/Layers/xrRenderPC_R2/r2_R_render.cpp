@@ -528,6 +528,9 @@ void CRender::RenderToTarget(RRT target)
 	case rtSVP:
 		RT = &Target->rt_secondVP;
 		break;
+	case rtWatch:
+		RT = &Target->rt_ui_watch;
+		break;
 	default:
 		Debug.fatal(DEBUG_INFO, "None or wrong Target specified: %i", target);
 		break;

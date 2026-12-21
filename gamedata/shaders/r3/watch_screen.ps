@@ -1,0 +1,31 @@
+#include "common.h"
+
+// The wrist watch's screen (watch_screen.s): the face is drawn into the top left square of $user$ui_watch, its side
+// WATCH_FACE of the screen's height (player_hud_watch.cpp: face_frac); the model's screen has 0..1 over that square.
+#define WATCH_FACE 0.3
+
+struct v2p
+{
+	float2 tc0 : TEXCOORD0;
+	float3 RDrops : TEXCOORD1; // unused (pda_overlay.vs)
+	float4 c0 : COLOR0;
+};
+
+struct _out
+{
+	float4 render : SV_Target;
+	float4 velocity : SV_Target2;
+};
+
+Texture2D s_watchscreen;
+
+_out main(v2p I)
+{
+	float2 tc = saturate(I.tc0) * float2(WATCH_FACE * screen_res.y / screen_res.x, WATCH_FACE);
+	float4 col = s_watchscreen.Sample(smp_base, tc);
+
+	_out O;
+	O.render = float4(col.rgb, 1.0);
+	O.velocity = float4(0, 0, 1, 1); // TAA mask, as the PDA's screen
+	return O;
+}

@@ -71,6 +71,7 @@
 
 #define		r2_RT_dof			"$user$dof"
 #define		r2_RT_ui			"$user$ui"
+#define		r2_RT_ui_watch		"$user$ui_watch"
 
 #define		r2_RT_scopert		"$user$scopeRT" //crookr
 #define		r2_RT_render_scale	"$user$render_scale"	// the frame at the render scale, before it is stretched to the screen

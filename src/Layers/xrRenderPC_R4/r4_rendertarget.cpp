@@ -627,9 +627,11 @@ CRenderTarget::CRenderTarget()
 		if (RImplementation.o.dx11_hdr10) {
 			rt_secondVP.create(r2_RT_secondVP, display_w, display_h, D3DFMT_A2R10G10B10, 1); //--#SM+#-- +SecondVP+ // NOTE: this is a hack to use DXGI R10G10B10A2_UNORM
 			rt_ui_pda.create(r2_RT_ui, display_w, display_h, D3DFMT_A2R10G10B10); // NOTE: this is a hack to use DXGI R10G10B10A2_UNORM
+			rt_ui_watch.create(r2_RT_ui_watch, display_w, display_h, D3DFMT_A2R10G10B10);
 		} else {
 			rt_secondVP.create(r2_RT_secondVP, display_w, display_h, D3DFMT_A8R8G8B8, 1); //--#SM+#-- +SecondVP+
 			rt_ui_pda.create(r2_RT_ui, display_w, display_h, D3DFMT_A8R8G8B8);
+			rt_ui_watch.create(r2_RT_ui_watch, display_w, display_h, D3DFMT_A8R8G8B8);
 		}
 
 		// render scale: the frame and its depth at the render size, stretched to the screen by scale_end

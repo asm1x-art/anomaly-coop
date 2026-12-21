@@ -208,6 +208,7 @@ public:
 	{
 		rtPDA = 1,
 		rtSVP,
+		rtWatch, // the wrist watch's screen (xrGame/player_hud_watch.h)
 	};
 
 	enum DxEncoding

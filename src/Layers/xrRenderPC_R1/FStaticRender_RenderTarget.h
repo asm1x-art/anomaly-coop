@@ -8,6 +8,7 @@ class CRenderTarget : public IRender_Target
 public:
 	ref_rt rt_secondVP; //--#SM+#-- +SecondVP+
 	ref_rt rt_ui_pda;
+	ref_rt rt_ui_watch; // the wrist watch's screen, like rt_ui_pda
 	
 private:
 	BOOL bAvailable;

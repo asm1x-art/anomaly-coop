@@ -8,6 +8,7 @@ static LPCSTR RTname_color_map = "$user$rendertarget_color_map";
 static LPCSTR RTname_distort = "$user$distort";
 static LPCSTR RTname_SecondVP = "$user$viewport2"; //--#SM+#-- +SecondVP+
 static LPCSTR RTname_pda_ui = "$user$ui";
+static LPCSTR RTname_watch_ui = "$user$ui_watch";
 
 CRenderTarget::CRenderTarget()
 {
@@ -71,6 +72,7 @@ BOOL CRenderTarget::Create()
 	//Please do not change this. It's just working properly.
 	rt_secondVP.create(RTname_SecondVP, Device.dwWidth, Device.dwHeight, HW.Caps.fTarget); //--#SM+#-- +SecondVP+
 	rt_ui_pda.create(RTname_pda_ui, Device.dwWidth, Device.dwHeight, HW.Caps.fTarget);
+	rt_ui_watch.create(RTname_watch_ui, Device.dwWidth, Device.dwHeight, HW.Caps.fTarget);
 
 	if ((rtHeight != Device.dwHeight) || (rtWidth != Device.dwWidth))
 	{
