@@ -29,7 +29,7 @@ wrist_gap         = 0.035  ; m from the hand's joint toward the elbow
 face_roll         = 0
 
 ; the glance: the arm stays in its own pose (the grip), the face turns toward the eye by at most glance_turn (deg),
-; 12 o'clock goes glance_upright of the way up, the watch is lifted by glance_lift (the HUD's frame: x right, y up,
+; 12 o'clock goes glance_upright of the way up, the watch is lifted by glance_lift (the eye's frame: x right, y up,
 ; z forward; m) and brought glance_pull (m) nearer the eye. glance_mode = frame: the watch goes to glance_pos/rot
 glance_mode       = turn
 glance_turn       = 60
@@ -38,12 +38,12 @@ glance_lift       = -0.03, 0.045, -0.02
 glance_pull       = 0.03
 ; the hand out of sight in the animation (one-handed pistol): the watch goes to glance_pos/rot once its height over
 ; depth is glance_low_span below glance_low
-glance_low        = -0.3
+glance_low        = -0.45
 glance_low_span   = 0.15
-; where the watch is in front of the eye (the HUD's frame). rot 0, 0, 0: the face to the eye, 12 o'clock up, the hand
+; where the watch is in front of the eye (the eye's frame). rot 0, 0, 0: the face to the eye, 12 o'clock up, the hand
 ; to the right; full_* is the full mode
-glance_pos        = -0.075, -0.085, 0.28
-glance_rot        = 10, 20, 15
+glance_pos        = -0.10, -0.035, 0.25
+glance_rot        = 0, 20, 10
 full_pos          = -0.01, -0.06, 0.24
 full_rot          = 0, 25, 0
 

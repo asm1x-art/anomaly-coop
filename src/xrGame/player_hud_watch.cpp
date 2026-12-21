@@ -682,7 +682,7 @@ void on_hands_unload()
 	free_arm(g_arms[1]);
 }
 
-void update(player_hud* hud, Fmatrix& trans, const Fmatrix& trans_2, const Fmatrix& attach_offset,
+void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& trans_2, const Fmatrix& attach_offset,
 	const Fmatrix& attach_offset_2)
 {
 	if (!g_cfg.loaded)
@@ -795,8 +795,14 @@ void update(player_hud* hud, Fmatrix& trans, const Fmatrix& trans_2, const Fmatr
 	// ---- the arms' targets
 	Fmatrix O = watch_offset(), O_inv;
 	O_inv.invert(O);
-	Fmatrix inv_attach; // the left model's space from its HUD frame (trans_2)
-	inv_attach.invert(attach_offset_2);
+	// the left model's space from the eye's frame (the camera; trans_2 carries the weapon's own offsets, aim and sway)
+	Fmatrix inv_attach;
+	{
+		Fmatrix model2, inv_model2;
+		model2.mul_43(trans_2, attach_offset_2);
+		inv_model2.invert(model2);
+		inv_attach.mul_43(inv_model2, cam);
+	}
 	Fmatrix watch_model; // the watch in the left model's space
 	{
 		Fmatrix full_m, glance_m;
@@ -811,7 +817,9 @@ void update(player_hud* hud, Fmatrix& trans, const Fmatrix& trans_2, const Fmatr
 			W.mul_43(g_arms[0]->F_anim, g_arms[0]->Tw_local);
 			W.mulB_43(O);
 			Fvector p;
-			attach_offset_2.transform_tiny(p, W.c);
+			Fmatrix to_eye;
+			to_eye.invert(inv_attach);
+			to_eye.transform_tiny(p, W.c);
 			const float low = p.z > 0.01f ? p.y / p.z : -10.f;
 			const float t = clampr((g_cfg.glance_low - low) / g_cfg.glance_low_span, 0.f, 1.f);
 			if (t > 0.f)
@@ -824,7 +832,7 @@ void update(player_hud* hud, Fmatrix& trans, const Fmatrix& trans_2, const Fmatr
 			glance_m = fixed_m;
 		lerp_frame(watch_model, glance_m, full_m, ease(g_full));
 	}
-	Fmatrix watch_hud; // the watch in the left model's HUD frame
+	Fmatrix watch_hud; // the watch in the left model's trans_2 frame
 	watch_hud.mul_43(attach_offset_2, watch_model);
 	if (arm* A = g_arms[0])
 	{

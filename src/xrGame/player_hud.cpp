@@ -1225,7 +1225,7 @@ void player_hud::update(const Fmatrix& cam_trans)
 	m_attach_offset_2.translate_over(m2pos);
 
 	// the wrist watch: the weapon's glance offset (trans) and the arms' IK targets (player_hud_watch.h)
-	hud_watch::update(this, trans, trans_2, m_attach_offset, m_attach_offset_2);
+	hud_watch::update(this, cam_trans, trans, trans_2, m_attach_offset, m_attach_offset_2);
 
 	m_transform.mul(trans, m_attach_offset);
 	m_transform_2.mul(trans_2, m_attach_offset_2);

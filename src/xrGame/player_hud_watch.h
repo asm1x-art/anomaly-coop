@@ -26,9 +26,10 @@ enum EMode
 void on_hands_load(IKinematicsAnimated* model, IKinematicsAnimated* model_2);
 void on_hands_unload();
 
-// player_hud::update, before the bones are calculated. trans: the right model's HUD frame (item 0), trans_2: the
+// player_hud::update, before the bones are calculated. cam: the HUD camera (the eye; the watch frames in
+// coop_watch.ltx are in its frame). trans: the right model's HUD frame (item 0), trans_2: the
 // left one's; the weapon's glance offset is applied to trans here. m_attach_offset(_2): the models' offsets.
-void update(player_hud* hud, Fmatrix& trans, const Fmatrix& trans_2, const Fmatrix& attach_offset,
+void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& trans_2, const Fmatrix& attach_offset,
 	const Fmatrix& attach_offset_2);
 
 // the arms must be drawn even with nothing in the hands
