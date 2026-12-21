@@ -47,6 +47,7 @@ public:
 	bool m_ui_health_bar_show;
 	bool m_ui_stamina_bar_show;
 	bool m_ui_psy_bar_show;
+	bool m_ui_weapon_show; // the active item's ammo, fire mode, grenades and icon (the watch's HUD switches)
 
 private:
 	float m_last_health;

@@ -69,5 +69,9 @@ private:
 	static void _BCL finger_callback(CBoneInstance* B);
 };
 
+// The watch (player_hud_watch.cpp): a named pose on one side (0 left, 1 right) by weight 0..1, over the rules; weight 0
+// gives the side back to the rules.
+void hud_hands_override_pose(int side, LPCSTR name, float weight);
+
 // Console: hud_hands_twist, hud_hands_fingers, hud_hands_finger_life, hud_hands_reload, hud_hands_pose, hud_hands_dump
 void hud_hands_register_console_commands();

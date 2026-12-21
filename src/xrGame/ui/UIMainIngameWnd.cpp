@@ -77,7 +77,8 @@ const u32 g_clWhite = 0xffffffff;
 #define				MAININGAME_XML				"maingame.xml"
 
 CUIMainIngameWnd::CUIMainIngameWnd()
-	:/*m_pGrenade(NULL),m_pItem(NULL),*/m_pPickUpItem(NULL), m_pMPChatWnd(NULL), UIArtefactIcon(NULL), m_pMPLogWnd(NULL)
+	:/*m_pGrenade(NULL),m_pItem(NULL),*/m_pPickUpItem(NULL), m_pMPChatWnd(NULL), UIArtefactIcon(NULL), m_pMPLogWnd(NULL),
+	m_ind_show(true)
 {
 	UIZoneMap = xr_new<CUIZoneMap>();
 }
@@ -309,7 +310,23 @@ void CUIMainIngameWnd::Draw()
 
 	bool tmp = UIMotionIcon->IsShown();
 	UIMotionIcon->Show(false);
+	// the status icons switched off (the watch's HUD switches): hidden for the draw, as the motion icon
+	CUIStatic* const inds[] = {m_ind_bleeding, m_ind_radiation, m_ind_starvation, m_ind_weapon_broken,
+		m_ind_helmet_broken, m_ind_outfit_broken, m_ind_overweight, m_ind_boost_psy, m_ind_boost_radia,
+		m_ind_boost_chem, m_ind_boost_wound, m_ind_boost_weight, m_ind_boost_health, m_ind_boost_power,
+		m_ind_boost_rad};
+	bool ind_shown[sizeof(inds) / sizeof(inds[0])];
+	for (u32 i = 0; i < sizeof(inds) / sizeof(inds[0]); ++i)
+	{
+		ind_shown[i] = inds[i] && inds[i]->IsShown();
+		if (!m_ind_show && inds[i])
+			inds[i]->Show(false);
+	}
 	CUIWindow::Draw();
+	if (!m_ind_show)
+		for (u32 i = 0; i < sizeof(inds) / sizeof(inds[0]); ++i)
+			if (inds[i])
+				inds[i]->Show(ind_shown[i]);
 	UIMotionIcon->Show(tmp);
 
 	RenderQuickInfos();

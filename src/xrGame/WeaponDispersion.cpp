@@ -12,6 +12,7 @@
 #include "actoreffector.h"
 #include "effectorshot.h"
 #include "EffectorShotX.h"
+#include "player_hud_watch.h"
 
 
 //возвращает 1, если оружие в отличном состоянии и >1 если повреждено
@@ -44,6 +45,9 @@ float CWeapon::GetFireDispersion(float cartridge_k, bool for_crosshair)
 		const CInventoryOwner* pOwner = smart_cast<const CInventoryOwner*>(H_Parent());
 		float parent_disp = pOwner->GetWeaponAccuracy();
 		fire_disp += parent_disp;
+		// the wrist watch's glance: the weapon is pushed aside
+		if (H_Parent() == g_actor)
+			fire_disp *= hud_watch::dispersion_factor();
 	}
 
 	return fire_disp;

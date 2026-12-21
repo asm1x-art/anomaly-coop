@@ -38,6 +38,7 @@
 #include "Weapon.h"
 #include "CustomOutfit.h"
 #include "coop/coop_combat.h"
+#include "player_hud_watch.h"
 
 extern u32 hud_adj_mode;
 
@@ -49,6 +50,9 @@ void CActor::IR_OnKeyboardPress(int cmd)
 
 	if (IsTalking()) return;
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
+
+	// the wrist watch: its key, and in its full mode the fire button and the slots
+	if (hud_watch::on_key(cmd, true)) return;
 
 	switch (cmd)
 	{
@@ -294,6 +298,8 @@ void CActor::IR_OnMouseWheel(int direction)
     }
 #endif
 
+	if (hud_watch::on_wheel(direction)) return; // the watch's layers in its full mode
+
 	if (mouseWheelInvertZoom) {
 		if (inventory().Action((direction > 0) ? (u16)kWPN_ZOOM_DEC : (u16)kWPN_ZOOM_INC, CMD_START)) return;
 	} else {
@@ -322,6 +328,8 @@ void CActor::IR_OnKeyboardRelease(int cmd)
 	if (Remote()) return;
 
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
+
+	if (hud_watch::on_key(cmd, false)) return;
 
 	if (g_Alive())
 	{

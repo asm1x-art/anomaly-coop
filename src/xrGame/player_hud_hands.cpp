@@ -45,6 +45,9 @@ struct config
 	float forced_weight[2] = {0.f, 0.f};
 };
 config g_cfg;
+// hud_hands_override_pose (the watch): over the rules, under hud_hands_pose
+int g_override_pose[2] = {-1, -1};
+float g_override_weight[2] = {0.f, 0.f};
 xr_vector<hud_hands_rig*> g_rigs;
 
 LPCSTR joint_bone(string64& buf, int side, int finger, int j)
@@ -413,6 +416,11 @@ void hud_hands_rig::update_poses(float dt)
 			pose = g_cfg.forced_pose[s];
 			weight = g_cfg.forced_weight[s];
 		}
+		else if (g_override_pose[s] >= 0 && g_override_weight[s] > 0.f)
+		{
+			pose = g_override_pose[s];
+			weight = g_override_weight[s];
+		}
 		xr_vector<float>& W = m_pose_weight[s];
 		float total = 0.f;
 		ZeroMemory(m_pose_flex[s], sizeof(m_pose_flex[s]));
@@ -701,6 +709,12 @@ public:
 	}
 };
 } // namespace
+
+void hud_hands_override_pose(int side, LPCSTR name, float weight)
+{
+	g_override_pose[side] = (weight > 0.f && name && *name) ? find_pose(name) : -1;
+	g_override_weight[side] = weight;
+}
 
 void hud_hands_register_console_commands()
 {

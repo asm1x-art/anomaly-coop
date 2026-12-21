@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "player_hud_watch.h"
 #include "script_callbacks_native_api.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
@@ -2630,6 +2631,7 @@ void CCC_RegisterCommands()
 	psActorFlags.set(AF_3D_PDA, TRUE);
 
 	hud_hands_register_console_commands();
+	hud_watch::register_console_commands();
 
 	CMD3(CCC_Mask, "g_crouch_toggle", &psActorFlags, AF_CROUCH_TOGGLE);
 	CMD3(CCC_Mask, "g_walk_toggle", &psActorFlags, AF_WALK_TOGGLE);

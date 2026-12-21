@@ -112,6 +112,7 @@ void CUIHudStatesWnd::InitFromXml(CUIXml& xml, LPCSTR path)
 	m_ui_stamina_bar_show = true;
 	m_ui_psy_bar = UIHelper::CreateProgressBar(xml, "progress_bar_psy", this);
 	m_ui_psy_bar_show = true;
+	m_ui_weapon_show = true;
 	//	m_back_v          = UIHelper::CreateStatic( xml, "back_v", this );
 	//	m_static_armor    = UIHelper::CreateStatic( xml, "static_armor", this );
 
@@ -241,6 +242,17 @@ void CUIHudStatesWnd::Update()
 
 	UpdateHealth(actor);
 	UpdateActiveItemInfo(actor);
+	if (!m_ui_weapon_show)
+	{
+		m_ui_weapon_cur_ammo->Show(false);
+		m_ui_weapon_fmj_ammo->Show(false);
+		m_ui_weapon_ap_ammo->Show(false);
+		if (m_ui_weapon_third_ammo)
+			m_ui_weapon_third_ammo->Show(false);
+		m_fire_mode->Show(false);
+		m_ui_grenade->Show(false);
+		m_ui_weapon_icon->Show(false);
+	}
 	UpdateIndicators(actor);
 
 	UpdateZones();

@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "player_hud_watch.h"
 #include "level.h"
 #include "actor.h"
 #include "grass_occlusion.h"
@@ -3118,4 +3119,5 @@ void CLevel::script_register(lua_State* L)
 	];
 
 	coop::script_register(L);
+	hud_watch::script_register(L);
 }

@@ -1,0 +1,98 @@
+; The wrist watch instead of the HUD (src/xrGame/player_hud_watch.cpp, scripts/coop_watch.script,
+; scripts/coop_watch_face.script, scripts/ui_pda_coop_watch.script). Read by the engine itself (not system.ltx):
+; watch_reload in the console re-reads it in a running game, the scripts read it at the game's start.
+; Frames: positions in metres, rotations in degrees (heading, pitch, bank).
+
+[coop_watch]
+item              = coop_smartwatch ; the inventory item that makes the watch work (every player gets one)
+attachment        = coop_watch      ; the script attachment the watch's model is (coop_watch.script)
+debug             = false           ; logs the modes and the watch's place on the hands
+
+; the key (custom19, "Watch" in the controls): a press shorter than tap_time is a glance, a longer one the full mode
+tap_time          = 0.25   ; s
+glance_time       = 3.0    ; s a glance stays after a tap (a second tap ends it)
+full_latch        = false  ; true: the full mode stays after the key is let go, until it is pressed again
+
+; how fast the arms come and go
+glance_in_time    = 0.35   ; s
+glance_out_time   = 0.35
+full_in_time      = 0.35
+full_out_time     = 0.30
+
+; how the watch is worn: the engine finds its place on each hands model (on the forearm's axis wrist_gap before the
+; hand, the face out of the palm: face_side palm, worn tactically on the inside of the wrist; back: as a usual watch).
+; face_roll (deg) turns it round the forearm; palm_flip = true if some hands model shows it on the wrong side.
+; [coop_watch_attach] pos/rot (or [coop_watch_hands_<section>]) set it by hand instead
+face_side         = palm
+palm_flip         = false
+wrist_gap         = 0.035  ; m from the hand's joint toward the elbow
+face_roll         = 0
+
+; the glance: the arm stays in its own pose (the grip), the face turns toward the eye by at most glance_turn (deg),
+; 12 o'clock goes glance_upright of the way up, the watch is lifted by glance_lift (the HUD's frame: x right, y up,
+; z forward; m) and brought glance_pull (m) nearer the eye. glance_mode = frame: the watch goes to glance_pos/rot
+glance_mode       = turn
+glance_turn       = 60
+glance_upright    = 0.5
+glance_lift       = -0.03, 0.045, -0.02
+glance_pull       = 0.03
+; the hand out of sight in the animation (one-handed pistol): the watch goes to glance_pos/rot once its height over
+; depth is glance_low_span below glance_low
+glance_low        = -0.3
+glance_low_span   = 0.15
+; where the watch is in front of the eye (the HUD's frame). rot 0, 0, 0: the face to the eye, 12 o'clock up, the hand
+; to the right; full_* is the full mode
+glance_pos        = -0.075, -0.085, 0.28
+glance_rot        = 10, 20, 15
+full_pos          = -0.01, -0.06, 0.24
+full_rot          = 0, 25, 0
+
+; the weapon in a glance: moved by weapon_pos (m), turned by weapon_rot (deg)
+weapon_pos        = 0.02, 0.01, 0
+weapon_rot        = 0, 0, 0
+
+; the right hand in the full mode, in the watch's frame (x 6 o'clock, y out of the face, z 3 o'clock)
+rhand_pos         = 0.02, 0.03, 0.07
+rhand_rot         = 0, 0, 0
+; the hands against the forearm (deg) when the IK holds them
+lwrist_rot        = 0, 0, 0
+rwrist_rot        = 0, 0, 0
+lhand_pose        = relaxed ; finger poses (hud_hands.ltx [hud_hands_pose_<name>])
+lhand_pose_weight = 1.0
+rhand_pose        = point
+rhand_pose_weight = 1.0
+shoulder_slide    = 0.30   ; m the shoulder may move so that the hand reaches its place (off screen)
+empty_motion      = pda_idle ; the hands' motion while the watch is up with nothing in them
+
+; gameplay
+glance_dispersion = 1.5    ; a glance spreads the shots: dispersion x (1 + this) at the full glance
+full_move_factor  = 0.6    ; the full mode: walking only, at this part of the walking speed
+
+; the face
+screen_hz         = 15     ; the face's redraws per second while the watch is down (up: every frame)
+face_functor      = coop_watch_face.window
+input_functor     = coop_watch.on_input
+
+; where the watch sits on the left forearm's twist bone (l_forearm_twist), for the hands models in general;
+; [coop_watch_hands_<hands section>] (the outfit's player_hud_section) overrides any of these. hide_mask: hands
+; sections (* and ?, comma-separated) the watch is not worn on (exoskeletons: their screen comes later)
+[coop_watch_attach]
+bone              = l_forearm_twist
+; pos, rot: unset = the engine's place (see face_side above)
+scale             = 1.0
+model             = dynamics\coop\coop_watch
+hide_mask         = *_exo
+
+; the face's layers, in the order they come with the mouse wheel; on: shown by default (each player sets them in the
+; PDA's Watch tab)
+[coop_watch_layers]
+time              = true
+radar             = true
+dose              = true
+surge             = true
+
+[coop_watch_face]
+radar_range       = 150    ; m the radar's edge is away
+radar_marks       = true   ; the PDA's own marks too (not only the group)
+arc_warn          = 0.3    ; an arc below this blinks
+hud_poll_ms       = 500    ; ms between looks at the HUD switches (coop_watch.script)

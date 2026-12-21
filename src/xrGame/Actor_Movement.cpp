@@ -16,6 +16,7 @@
 #include "actoreffector.h"
 #include "static_cast_checked.hpp"
 #include "player_hud.h"
+#include "player_hud_watch.h"
 
 #ifdef DEBUG
 #include "phdebug.h"
@@ -278,7 +279,8 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
 		// check player move state
 		if (mstate_real & mcAnyMove)
 		{
-			BOOL bAccelerated = isActorAccelerated(mstate_real, IsZoomAimingMode()) && CanAccelerate();
+			BOOL bAccelerated = isActorAccelerated(mstate_real, IsZoomAimingMode()) && CanAccelerate() &&
+				!hud_watch::blocks_run(); // the watch's full mode: walking only
 
 			// correct "mstate_real" if opposite keys pressed
 			if (_abs(vControlAccel.z) < EPS) mstate_real &= ~(mcFwd + mcBack);
@@ -301,6 +303,7 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
 				if (mstate_real & mcCrouch) scale *= m_fCrouchFactor;
 				if (mstate_real & mcClimb) scale *= m_fClimbFactor;
 				if (mstate_real & mcSprint) scale *= m_fSprintFactor;
+				scale *= hud_watch::move_factor();
 
 				if (mstate_real & (mcLStrafe | mcRStrafe) && !(mstate_real & mcCrouch))
 				{
@@ -632,7 +635,7 @@ bool CActor::CanSprint()
 	if ((mstate_real & mcLStrafe || mstate_real & mcRStrafe) && !(mstate_real & mcFwd))
 		can_Sprint = false;
 
-	return can_Sprint && (m_block_sprint_counter <= 0);
+	return can_Sprint && (m_block_sprint_counter <= 0) && !hud_watch::blocks_sprint();
 }
 
 bool CActor::CanJump()

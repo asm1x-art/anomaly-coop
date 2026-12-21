@@ -46,6 +46,7 @@
 #include "xrEngine/XR_IOConsole.h"
 #include "actor.h"
 #include "player_hud.h"
+#include "player_hud_watch.h"
 #include "UI/UIGameTutorial.h"
 #include "file_transfer.h"
 #include "message_filter.h"
@@ -1058,6 +1059,7 @@ void CLevel::OnFrame()
 {
 	PROF_EVENT("CLevel::OnFrame()");
 	script_callbacks_native::hitch_watch();
+	hud_watch::frame_screen();
 
 #ifdef DEBUG_MEMORY_MANAGER
     debug_memory_guard __guard__;
@@ -1403,6 +1405,11 @@ void CLevel::OnRender()
 
 			ps_r4_hdr10_pda = 0;
 		}
+
+		// the wrist watch's screen (player_hud_watch.h), drawn the same way
+		ps_r4_hdr10_pda = 1;
+		hud_watch::render_screen();
+		ps_r4_hdr10_pda = 0;
 
 		if (Actor() && Actor()->m_bDelayDrawPickupItems)
 		{

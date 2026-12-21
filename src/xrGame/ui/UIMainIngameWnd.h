@@ -51,6 +51,8 @@ public:
 	CUIStatic* m_ind_boost_rad;
 
 public:
+	bool m_ind_show; // the status icons above (the watch's HUD switches): false keeps them from being drawn
+
 	void ShowZoneMap(bool status);
 	void DrawZoneMap();
 	void UpdateZoneMap();

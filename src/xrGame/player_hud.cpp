@@ -12,6 +12,7 @@
 #include "script_attachment_manager.h"
 #include "../xrEngine/CameraBase.h"
 #include "player_hud_hands.h"
+#include "player_hud_watch.h"
 
 extern int g_nearwall;
 
@@ -778,6 +779,7 @@ player_hud::player_hud()
 
 player_hud::~player_hud()
 {
+	hud_watch::on_hands_unload(); // its bone hooks, while the models are alive
 	IRenderVisual* v = m_model->dcast_RenderVisual();
 	::Render->model_Delete(v);
 	m_model = nullptr;
@@ -838,6 +840,7 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
 
 	if (script_override_arms) return;
 
+	hud_watch::on_hands_unload(); // its bone hooks, while the models are alive
 	if (m_model)
 	{
 		IRenderVisual* v = m_model->dcast_RenderVisual();
@@ -880,6 +883,8 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
 	// after the thumb's callbacks: the rig keeps them and runs them first
 	m_hands_rig[0] = xr_new<hud_hands_rig>(m_model);
 	m_hands_rig[1] = xr_new<hud_hands_rig>(m_model_2);
+	// after the rig: the watch's IK runs first, then the rig's twist and fingers
+	hud_watch::on_hands_load(m_model, m_model_2);
 
 	// hides the unused arm meshes
 	m_model->dcast_PKinematics()->LL_SetBoneVisible(l_arm, FALSE, TRUE);
@@ -975,7 +980,7 @@ void player_hud::render_hud()
 	bool b_r0 = ((m_attached_items[0] && m_attached_items[0]->need_renderable()) || script_anim_part == 0 || script_anim_part == 2);
 	bool b_r1 = ((m_attached_items[1] && m_attached_items[1]->need_renderable()) || script_anim_part == 1 || script_anim_part == 2);
 
-	if (!b_r0 && !b_r1) return;
+	if (!b_r0 && !b_r1 && !hud_watch::arms_visible()) return;
 
 	::Render->set_Transform(&m_transform);
 	::Render->add_Visual(m_model->dcast_RenderVisual());
@@ -1218,6 +1223,9 @@ void player_hud::update(const Fmatrix& cam_trans)
 	m2rot.mul(PI / 180.f);
 	m_attach_offset_2.setHPB(m2rot.x, m2rot.y, m2rot.z);
 	m_attach_offset_2.translate_over(m2pos);
+
+	// the wrist watch: the weapon's glance offset (trans) and the arms' IK targets (player_hud_watch.h)
+	hud_watch::update(this, trans, trans_2, m_attach_offset, m_attach_offset_2);
 
 	m_transform.mul(trans, m_attach_offset);
 	m_transform_2.mul(trans_2, m_attach_offset_2);
