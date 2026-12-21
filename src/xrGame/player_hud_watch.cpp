@@ -711,7 +711,8 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 		{
 			if (!g_key_down && !g_cfg.full_latch)
 				leave();
-			else if (g_holstered && active && g_actor->inventory().GetActiveSlot() != NO_ACTIVE_SLOT)
+			else if (g_holstered && active && g_actor->inventory().GetActiveSlot() != NO_ACTIVE_SLOT &&
+				g_actor->inventory().GetNextActiveSlot() == g_actor->inventory().GetActiveSlot()) // not while the weapon goes away
 			{
 				// the player took something into the hands: that ends the full mode, nothing to give back
 				g_holstered = false;
@@ -748,7 +749,7 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 	}
 
 	const bool right_free = !hud->attached_item(0);
-	const float wr_target = (g_mode != eOff && right_free && left_free) ? 1.f : 0.f;
+	const float wr_target = (g_mode == eFull && right_free && left_free) ? 1.f : 0.f; // the buttons: full mode only
 	g_wr = wr_target > g_wr ? _min(g_wr + dt / g_cfg.full_in, wr_target) : _max(g_wr - dt / g_cfg.full_out, wr_target);
 
 	// nothing in the hands: they play "hand_idle_doun" (out of sight); the watch needs them up
@@ -809,7 +810,8 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 		full_m.mul_43(inv_attach, g_cfg.full_frame);
 		Fmatrix fixed_m;
 		fixed_m.mul_43(inv_attach, g_cfg.glance_frame);
-		if (g_cfg.glance_turn_mode && g_arms[0] && g_arms[0]->have_anim)
+		// empty hands: the idle motion holds them out of sight, so the fixed place and a straight hand
+		if (g_cfg.glance_turn_mode && g_arms[0] && g_arms[0]->have_anim && !(right_free && left_free))
 		{
 			glance_target(g_arms[0], O, inv_attach, glance_m);
 			// the animation's watch out of sight below: toward the fixed glance place
@@ -837,7 +839,7 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 	if (arm* A = g_arms[0])
 	{
 		A->w = w;
-		A->hand_w = g_cfg.glance_turn_mode ? ease(g_full) : 1.f;
+		A->hand_w = g_cfg.glance_turn_mode && !(right_free && left_free) ? ease(g_full) : 1.f;
 		if (w > 0.f)
 		{
 			A->T_twist.mul_43(watch_model, O_inv);

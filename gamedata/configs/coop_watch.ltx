@@ -44,7 +44,7 @@ glance_low_span   = 0.15
 ; to the right; full_* is the full mode
 glance_pos        = -0.10, -0.035, 0.25
 glance_rot        = 0, 20, 10
-full_pos          = -0.01, -0.06, 0.24
+full_pos          = 0.0, -0.035, 0.28
 full_rot          = 0, 25, 0
 
 ; the weapon in a glance: moved by weapon_pos (m), turned by weapon_rot (deg)
@@ -52,7 +52,7 @@ weapon_pos        = 0.02, 0.01, 0
 weapon_rot        = 0, 0, 0
 
 ; the right hand in the full mode, in the watch's frame (x 6 o'clock, y out of the face, z 3 o'clock)
-rhand_pos         = 0.02, 0.03, 0.07
+rhand_pos         = 0.03, 0.0, 0.13
 rhand_rot         = 0, 0, 0
 ; the hands against the forearm (deg) when the IK holds them
 lwrist_rot        = 0, 0, 0
@@ -62,7 +62,7 @@ lhand_pose_weight = 1.0
 rhand_pose        = point
 rhand_pose_weight = 1.0
 shoulder_slide    = 0.30   ; m the shoulder may move so that the hand reaches its place (off screen)
-empty_motion      = pda_idle ; the hands' motion while the watch is up with nothing in them
+empty_motion      =          ; empty = keep the idle motion (the arm rises by IK, no pose jump); else the hands' motion while the watch is up with nothing in them
 
 ; gameplay
 glance_dispersion = 1.5    ; a glance spreads the shots: dispersion x (1 + this) at the full glance
