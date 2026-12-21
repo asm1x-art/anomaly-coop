@@ -1,0 +1,302 @@
+-- The wrist watch instead of the HUD (src/xrGame/player_hud_watch.h; configs\coop_watch.ltx).
+--  - every player has one (the item [coop_smartwatch]): given when missing, also after a death or a load;
+--  - its model is a script attachment on the left forearm of the hands (hud), placed per hands model;
+--  - the engine moves the arms (a glance, the full mode) and draws the face (coop_watch_face.script) into the watch's
+--    screen; the mouse wheel and the left button of the full mode come here (on_input);
+--  - the face's layers: which are on is each player's own (axr_options.ltx, the PDA's Watch tab: ui_pda_coop_watch);
+--  - the classic HUD's parts each have a switch in the options' Co-op tab (modxml_coop_options.script), all off by
+--    default: the watch shows what they did.
+
+local INI = ini_file("coop_watch.ltx")
+local OPT = "coop_watch" -- axr_options.ltx section of the player's own settings
+
+local cfg = nil
+
+local function nums(s, n)
+	local t = {}
+	for v in string.gmatch(s or "", "[^,%s]+") do
+		t[#t + 1] = tonumber(v) or 0
+	end
+	for i = #t + 1, n do
+		t[i] = 0
+	end
+	return t
+end
+
+local function vec(s)
+	local t = nums(s, 3)
+	return vector():set(t[1], t[2], t[3])
+end
+
+local function mask_pattern(m)
+	return "^" .. string.gsub(string.gsub(string.gsub(m, "[%^%$%(%)%%%.%[%]%+%-]", "%%%0"), "%*", ".*"), "%?", ".") .. "$"
+end
+
+-- the section's lines in their order: { { key, value }, ... }
+local function lines(sec)
+	local t = {}
+	if not INI:section_exist(sec) then
+		return t
+	end
+	for i = 0, INI:line_count(sec) - 1 do
+		local _, k, v = INI:r_line(sec, i, "", "")
+		t[#t + 1] = { k, v }
+	end
+	return t
+end
+
+local function read_cfg()
+	local A = "coop_watch_attach"
+	cfg = {
+		item = INI:r_string_ex("coop_watch", "item") or "coop_smartwatch",
+		att = INI:r_string_ex("coop_watch", "attachment") or "coop_watch",
+		attach = {
+			bone = INI:r_string_ex(A, "bone") or "l_forearm_twist",
+			pos = INI:r_string_ex(A, "pos"), -- nil: where the engine finds it on the current hands
+			rot = INI:r_string_ex(A, "rot"),
+			scale = INI:r_float_ex(A, "scale") or 1,
+			model = INI:r_string_ex(A, "model") or "dynamics\\coop\\coop_watch",
+		},
+		hide = {},
+		layers = {},
+		face = {
+			radar_range = INI:r_float_ex("coop_watch_face", "radar_range") or 150,
+			arc_warn = INI:r_float_ex("coop_watch_face", "arc_warn") or 0.3,
+			poll = INI:r_float_ex("coop_watch_face", "hud_poll_ms") or 500,
+		},
+	}
+	for m in string.gmatch(INI:r_string_ex(A, "hide_mask") or "", "[^,%s]+") do
+		cfg.hide[#cfg.hide + 1] = mask_pattern(m)
+	end
+	for _, l in ipairs(lines("coop_watch_layers")) do
+		cfg.layers[#cfg.layers + 1] = { id = l[1], def = l[2] == "true" or l[2] == "1" }
+	end
+end
+
+function config()
+	if not cfg then
+		read_cfg()
+	end
+	return cfg
+end
+
+-------------------------------------------------------------------------------
+-- the player's layers
+
+function layer_on(id)
+	local c = config()
+	for _, l in ipairs(c.layers) do
+		if l.id == id then
+			return axr_main.config:r_value(OPT, "layer_" .. id, 1, l.def)
+		end
+	end
+	return false
+end
+
+function set_layer_on(id, on)
+	axr_main.config:w_value(OPT, "layer_" .. id, on and "true" or "false")
+	axr_main.config:save()
+end
+
+-- the layers that are on, in their order
+function active_layers()
+	local t = {}
+	for _, l in ipairs(config().layers) do
+		if layer_on(l.id) then
+			t[#t + 1] = l.id
+		end
+	end
+	return t
+end
+
+local cur = 1 -- the shown layer among the active ones
+local mode = 0 -- the engine's: 0 off, 1 glance, 2 full
+local click_at = 0 -- time_global() of the last click (the face shows it)
+local sub = {} -- layer -> its click's state (radar: the range's step)
+
+function current_layer()
+	local t = active_layers()
+	if #t == 0 then
+		return nil
+	end
+	if cur > #t then
+		cur = 1
+	end
+	return t[cur]
+end
+
+function layer_state(id)
+	return sub[id] or 0
+end
+
+function watch_mode()
+	return mode
+end
+
+function last_click()
+	return click_at
+end
+
+-- from the engine (configs\coop_watch.ltx input_functor): kind "wheel" (+1/-1), "click", "mode" (0, 1, 2)
+function on_input(kind, value)
+	if kind == "mode" then
+		mode = value
+		return
+	end
+	local t = active_layers()
+	if #t == 0 then
+		return
+	end
+	if kind == "wheel" then
+		cur = (cur - 1 + (value > 0 and -1 or 1)) % #t + 1
+		xr_sound.set_sound_play(AC_ID, "pda_tips")
+	elseif kind == "click" then
+		local id = t[cur] or t[1]
+		sub[id] = ((sub[id] or 0) + 1) % 3
+		click_at = time_global()
+		xr_sound.set_sound_play(AC_ID, "pda_tips")
+	end
+end
+
+-------------------------------------------------------------------------------
+-- the item and the model
+
+local give_at = 0
+
+local function has_item()
+	return db.actor:object(config().item) ~= nil
+end
+
+local function ensure_item()
+	if has_item() or time_global() < give_at then
+		return
+	end
+	give_at = time_global() + 5000 -- the item takes a moment to come (in co-op through the server)
+	alife_create_item(config().item, db.actor)
+end
+
+local function hands_section()
+	local outfit = db.actor:item_in_slot(7)
+	local sec = outfit and ini_sys:r_string_ex(outfit:section(), "player_hud_section")
+	return sec or "actor_hud"
+end
+
+local placed = nil -- the hands section the model is placed for ("" for none)
+
+local function place()
+	local c = config()
+	local hands = has_item() and hands_section() or ""
+	for _, p in ipairs(c.hide) do
+		if string.find(hands, p) then
+			hands = ""
+		end
+	end
+	if hands == placed then
+		return
+	end
+	placed = hands
+	if db.actor:get_attachment(c.att) then
+		db.actor:remove_attachment(c.att)
+	end
+	if hands == "" then
+		return
+	end
+	local S = "coop_watch_hands_" .. hands
+	local function get(key, def)
+		return INI:section_exist(S) and INI:line_exist(S, key) and INI:r_string_ex(S, key) or def
+	end
+	local att = db.actor:add_attachment(c.att, get("model", c.attach.model))
+	att:set_type(script_attachment_type.Hud)
+	att:set_parent_bone(get("bone", c.attach.bone))
+	local pos, rot = get("pos", c.attach.pos), get("rot", c.attach.rot)
+	att:set_position(pos and vec(pos) or hud_watch.attach_pos())
+	att:set_rotation(rot and vec(rot) or hud_watch.attach_rot())
+	att:set_scale(tonumber(get("scale", c.attach.scale)) or 1)
+end
+
+-- console: watch_place re-reads configs\coop_watch.ltx and places the model again (to tune it in the game)
+function replace()
+	INI = ini_file_ex and ini_file_ex("coop_watch.ltx") or ini_file("coop_watch.ltx")
+	cfg = nil
+	placed = nil
+	place()
+end
+
+-------------------------------------------------------------------------------
+-- the classic HUD's switches (options, Co-op tab: coop/hud/*), all off by default
+
+local function hud_opt(name)
+	return ui_options.get("coop/hud/" .. name) == true
+end
+
+function apply_hud()
+	local ui = ActorMenu and ActorMenu.get_maingame and ActorMenu.get_maingame()
+	if not ui then
+		return
+	end
+	local st = ui.m_ui_hud_states
+	if st then
+		st.m_ui_health_bar_show = hud_opt("health")
+		st.m_ui_stamina_bar_show = hud_opt("stamina")
+		st.m_ui_psy_bar_show = hud_opt("psy")
+		if st.m_ui_weapon_show ~= nil then
+			st.m_ui_weapon_show = hud_opt("weapon")
+		end
+	end
+	local ind = hud_opt("indicators")
+	if ui.m_ind_show ~= nil then
+		ui.m_ind_show = ind
+	end
+	-- Anomaly's own status icons (actor_status.script) go with the engine's
+	if actor_status and ind ~= (actor_status.HUD ~= nil) then
+		if ind then
+			actor_status.activate_hud()
+		else
+			actor_status.deactivate_hud()
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+
+local check_at = 0
+
+local function actor_on_update()
+	local now = time_global()
+	if now < check_at then
+		return
+	end
+	check_at = now + config().face.poll
+	ensure_item()
+	place()
+	apply_hud()
+end
+
+local function actor_on_first_update()
+	placed = nil
+	ensure_item()
+	place()
+	apply_hud()
+end
+
+function on_game_start()
+	if not hud_watch then
+		return -- not this engine
+	end
+	-- the stamina/health bars' own autohide would show them again: ours decide
+	if actor_effects then
+		local hp, pw = actor_effects.Update_HealthHUD, actor_effects.Update_StaminaHUD
+		actor_effects.Update_HealthHUD = function(...)
+			if hud_opt("health") and hp then
+				return hp(...)
+			end
+		end
+		actor_effects.Update_StaminaHUD = function(...)
+			if hud_opt("stamina") and pw then
+				return pw(...)
+			end
+		end
+	end
+	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+end

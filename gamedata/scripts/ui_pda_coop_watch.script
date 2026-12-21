@@ -1,0 +1,66 @@
+-- Co-op: the PDA's Watch tab (pda_dynamic_tabs.script): the watch face's layers (coop_watch.script), each one on or
+-- off for this player; the face turns through those that are on with the mouse wheel of the watch's full mode.
+
+local ROW = 32 -- the rows' step, in the PDA's units
+local SINGLETON = nil
+
+local function tr(id)
+	return game.translate_string(id)
+end
+
+function get_ui()
+	SINGLETON = SINGLETON or pda_coop_watch_tab()
+	SINGLETON:Fill()
+	return SINGLETON
+end
+
+class "pda_coop_watch_tab" (CUIScriptWnd)
+
+function pda_coop_watch_tab:__init() super()
+	self.ids = {}
+	self:InitControls()
+end
+
+function pda_coop_watch_tab:__finalize()
+end
+
+function pda_coop_watch_tab:InitControls()
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	local xml = CScriptXmlInit()
+	xml:ParseFile("pda_coop_watch.xml")
+	xml:InitFrame("frame", self)
+	xml:InitTextWnd("caption", self)
+	xml:InitTextWnd("cap_layers", self)
+	xml:InitTextWnd("help", self)
+	self.buttons = {}
+	for i, l in ipairs(coop_watch.config().layers) do
+		local name = "btn_layer_" .. i
+		local b = xml:Init3tButton("btn_layer", self)
+		local pos = b:GetWndPos()
+		b:SetWndPos(vector2():set(pos.x, pos.y + (i - 1) * ROW))
+		self:Register(b, name)
+		self:AddCallback(name, ui_events.BUTTON_CLICKED, function()
+			coop_watch.set_layer_on(l.id, not coop_watch.layer_on(l.id))
+			self:Fill()
+		end, self)
+		self.buttons[i] = { b = b, id = l.id }
+	end
+end
+
+function pda_coop_watch_tab:Fill()
+	for _, r in ipairs(self.buttons) do
+		local on = coop_watch.layer_on(r.id)
+		r.b:TextControl():SetText((on and "[+]  " or "[  ]  ") .. tr("st_coop_watch_layer_" .. r.id))
+	end
+end
+
+local tab = nil
+
+function on_game_start()
+	if not (hud_watch and pda_dynamic_tabs and CUITabControl and CUITabControl.AddTab) then
+		return -- not this engine, or no PDA tabs of mods
+	end
+	RegisterScriptCallback("actor_on_first_update", function()
+		tab = tab or pda_dynamic_tabs.register("st_coop_pda_watch", get_ui)
+	end)
+end

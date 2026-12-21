@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- the wrist watch (coop_watch.script, coop_watch_face.script, ui_pda_coop_watch.script) -->
+<string_table>
+	<string id="st_coop_smartwatch">
+		<text>Smart watch</text>
+	</string>
+	<string id="st_coop_smartwatch_descr">
+		<text>A stalker's wrist computer: health, stamina, the suit's state, radiation and psi on the rim; time, the group radar, a dosimeter and the emission timer in the middle. Tap the watch key to glance, hold it to raise the arm and turn the screens with the mouse wheel. The screens are set in the PDA, Watch tab.</text>
+	</string>
+	<string id="kb_coop_watch">
+		<text>Watch (tap: glance, hold: screens)</text>
+	</string>
+	<string id="st_coop_pda_watch">
+		<text>Watch</text>
+	</string>
+	<string id="st_coop_pda_watch_layers">
+		<text>Watch screens</text>
+	</string>
+	<string id="st_coop_pda_watch_help">
+		<text>Tap the watch key for a quick glance: the weapon goes up, accuracy drops. Hold it to bring the watch before your eyes: the weapon is put away, walking only. The mouse wheel turns the screens, the left button changes the screen's mode (radar range, date).\n\nThe rim always shows: health top left (solid arc), stamina top right (dashes), the suit bottom right (thin), radiation or psi bottom left (dots).</text>
+	</string>
+	<string id="st_coop_watch_arc_hp">
+		<text>HP</text>
+	</string>
+	<string id="st_coop_watch_arc_st">
+		<text>STA</text>
+	</string>
+	<string id="st_coop_watch_arc_arm">
+		<text>SUIT</text>
+	</string>
+	<string id="st_coop_watch_arc_rad">
+		<text>RAD</text>
+	</string>
+	<string id="st_coop_watch_arc_psy">
+		<text>PSI</text>
+	</string>
+	<string id="st_coop_watch_dir_N">
+		<text>N</text>
+	</string>
+	<string id="st_coop_watch_dir_E">
+		<text>E</text>
+	</string>
+	<string id="st_coop_watch_dir_S">
+		<text>S</text>
+	</string>
+	<string id="st_coop_watch_dir_W">
+		<text>W</text>
+	</string>
+	<string id="st_coop_watch_layer_time">
+		<text>Time</text>
+	</string>
+	<string id="st_coop_watch_layer_radar">
+		<text>Group radar</text>
+	</string>
+	<string id="st_coop_watch_layer_dose">
+		<text>Dosimeter</text>
+	</string>
+	<string id="st_coop_watch_layer_surge">
+		<text>Emission</text>
+	</string>
+	<string id="st_coop_watch_real">
+		<text>real</text>
+	</string>
+	<string id="st_coop_watch_m">
+		<text>m</text>
+	</string>
+	<string id="st_coop_watch_dose_none">
+		<text>clean</text>
+	</string>
+	<string id="st_coop_watch_dose_low">
+		<text>light dose</text>
+	</string>
+	<string id="st_coop_watch_dose_mid">
+		<text>irradiated</text>
+	</string>
+	<string id="st_coop_watch_dose_high">
+		<text>dangerous dose</text>
+	</string>
+	<string id="st_coop_watch_surge_now">
+		<text>NOW</text>
+	</string>
+	<string id="st_coop_watch_surge_in">
+		<text>to the emission</text>
+	</string>
+	<string id="st_coop_watch_psi_now">
+		<text>psi storm!</text>
+	</string>
+	<string id="st_coop_watch_psi_in">
+		<text>psi storm in</text>
+	</string>
+	<string id="st_coop_watch_no_layers">
+		<text>screens are off in the PDA</text>
+	</string>
+	<string id="ui_mm_coop_hud_health">
+		<text>Health bar</text>
+	</string>
+	<string id="ui_mm_coop_hud_health_desc">
+		<text>The classic health bar on the screen. Without it, health is on the watch.</text>
+	</string>
+	<string id="ui_mm_coop_hud_stamina">
+		<text>Stamina bar</text>
+	</string>
+	<string id="ui_mm_coop_hud_stamina_desc">
+		<text>The classic stamina bar on the screen.</text>
+	</string>
+	<string id="ui_mm_coop_hud_psy">
+		<text>Psy bar</text>
+	</string>
+	<string id="ui_mm_coop_hud_psy_desc">
+		<text>The classic psy health bar on the screen.</text>
+	</string>
+	<string id="ui_mm_coop_hud_weapon">
+		<text>Ammo and weapon</text>
+	</string>
+	<string id="ui_mm_coop_hud_weapon_desc">
+		<text>The ammo counter, fire mode, grenades and the weapon icon.</text>
+	</string>
+	<string id="ui_mm_coop_hud_indicators">
+		<text>Status icons</text>
+	</string>
+	<string id="ui_mm_coop_hud_indicators_desc">
+		<text>Bleeding, radiation, hunger, overweight, damage and booster icons.</text>
+	</string>
+</string_table>

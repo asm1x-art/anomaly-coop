@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- the wrist watch (coop_watch.script, coop_watch_face.script, ui_pda_coop_watch.script) -->
+<string_table>
+	<string id="st_coop_smartwatch">
+		<text>Смарт-часы</text>
+	</string>
+	<string id="st_coop_smartwatch_descr">
+		<text>Наручные часы-компьютер сталкера: здоровье, выносливость, состояние костюма, радиация и пси на ободке, в центре - время, радар группы, дозиметр и таймер выброса. Короткое нажатие клавиши часов - взглянуть, удержание - поднять руку и листать экраны колесом мыши. Экраны настраиваются в КПК, вкладка «Часы».</text>
+	</string>
+	<string id="kb_coop_watch">
+		<text>Часы (нажать - взглянуть, держать - экраны)</text>
+	</string>
+	<string id="st_coop_pda_watch">
+		<text>Часы</text>
+	</string>
+	<string id="st_coop_pda_watch_layers">
+		<text>Экраны часов</text>
+	</string>
+	<string id="st_coop_pda_watch_help">
+		<text>Короткое нажатие клавиши часов - быстрый взгляд: оружие уходит вверх, точность падает. Удержание - рука с часами перед глазами, оружие убрано, можно только идти. Колесо мыши листает экраны, левая кнопка - переключает режим экрана (масштаб радара, дата).\n\nОбод часов всегда показывает: слева сверху здоровье (сплошная дуга), справа сверху выносливость (пунктир), справа снизу костюм (тонкая), слева снизу радиацию или пси (точки).</text>
+	</string>
+	<string id="st_coop_watch_arc_hp">
+		<text>HP</text>
+	</string>
+	<string id="st_coop_watch_arc_st">
+		<text>ВЫН</text>
+	</string>
+	<string id="st_coop_watch_arc_arm">
+		<text>КОСТ</text>
+	</string>
+	<string id="st_coop_watch_arc_rad">
+		<text>РАД</text>
+	</string>
+	<string id="st_coop_watch_arc_psy">
+		<text>ПСИ</text>
+	</string>
+	<string id="st_coop_watch_dir_N">
+		<text>С</text>
+	</string>
+	<string id="st_coop_watch_dir_E">
+		<text>В</text>
+	</string>
+	<string id="st_coop_watch_dir_S">
+		<text>Ю</text>
+	</string>
+	<string id="st_coop_watch_dir_W">
+		<text>З</text>
+	</string>
+	<string id="st_coop_watch_layer_time">
+		<text>Время</text>
+	</string>
+	<string id="st_coop_watch_layer_radar">
+		<text>Радар группы</text>
+	</string>
+	<string id="st_coop_watch_layer_dose">
+		<text>Дозиметр</text>
+	</string>
+	<string id="st_coop_watch_layer_surge">
+		<text>Выброс</text>
+	</string>
+	<string id="st_coop_watch_real">
+		<text>реальное</text>
+	</string>
+	<string id="st_coop_watch_m">
+		<text>м</text>
+	</string>
+	<string id="st_coop_watch_dose_none">
+		<text>чисто</text>
+	</string>
+	<string id="st_coop_watch_dose_low">
+		<text>слабое облучение</text>
+	</string>
+	<string id="st_coop_watch_dose_mid">
+		<text>облучение</text>
+	</string>
+	<string id="st_coop_watch_dose_high">
+		<text>опасная доза</text>
+	</string>
+	<string id="st_coop_watch_surge_now">
+		<text>СЕЙЧАС</text>
+	</string>
+	<string id="st_coop_watch_surge_in">
+		<text>до выброса</text>
+	</string>
+	<string id="st_coop_watch_psi_now">
+		<text>пси-шторм!</text>
+	</string>
+	<string id="st_coop_watch_psi_in">
+		<text>пси-шторм через</text>
+	</string>
+	<string id="st_coop_watch_no_layers">
+		<text>экраны выключены в КПК</text>
+	</string>
+	<string id="ui_mm_coop_hud_health">
+		<text>Полоса здоровья</text>
+	</string>
+	<string id="ui_mm_coop_hud_health_desc">
+		<text>Классическая полоса здоровья на экране. Без неё здоровье видно на часах.</text>
+	</string>
+	<string id="ui_mm_coop_hud_stamina">
+		<text>Полоса выносливости</text>
+	</string>
+	<string id="ui_mm_coop_hud_stamina_desc">
+		<text>Классическая полоса выносливости на экране.</text>
+	</string>
+	<string id="ui_mm_coop_hud_psy">
+		<text>Полоса пси-здоровья</text>
+	</string>
+	<string id="ui_mm_coop_hud_psy_desc">
+		<text>Классическая полоса пси-здоровья на экране.</text>
+	</string>
+	<string id="ui_mm_coop_hud_weapon">
+		<text>Патроны и оружие</text>
+	</string>
+	<string id="ui_mm_coop_hud_weapon_desc">
+		<text>Счётчик патронов, режим огня, гранаты и иконка оружия.</text>
+	</string>
+	<string id="ui_mm_coop_hud_indicators">
+		<text>Значки состояния</text>
+	</string>
+	<string id="ui_mm_coop_hud_indicators_desc">
+		<text>Значки кровотечения, радиации, голода, перегруза, поломок и бустеров.</text>
+	</string>
+</string_table>

@@ -17,6 +17,14 @@ local function color_track(id, def)
 	return { id = id, type = "track", val = 2, min = 0, max = 255, step = 1, def = def, functor = { apply_color } }
 end
 
+local function hud_check(id)
+	return { id = id, type = "check", val = 1, def = false, functor = { function()
+		if coop_watch then
+			coop_watch.apply_hud()
+		end
+	end } }
+end
+
 local GROUP = {
 	id = "coop",
 	gr = {
@@ -38,6 +46,19 @@ local GROUP = {
 				color_track("color_b", 255),
 			},
 		},
+		-- the classic HUD's parts, each on its own (the watch shows what they did): all off by default
+		-- (coop_watch.apply_hud; the minimap, the slots and the crosshair keep their switches in Video > HUD)
+		{
+			id = "hud",
+			sh = true,
+			gr = {
+				hud_check("health"),
+				hud_check("stamina"),
+				hud_check("psy"),
+				hud_check("weapon"),
+				hud_check("indicators"),
+			},
+		},
 	},
 }
 
@@ -49,6 +70,16 @@ function on_xml_read()
 	ui_options.init_opt_base = function()
 		init_opt_base()
 		table.insert(ui_options.options, GROUP)
+		-- the watch shows the artefact slots' state: Anomaly's slots off by default too (a saved choice stays)
+		for _, page in ipairs(ui_options.options) do
+			for _, g in ipairs(page.id == "video" and page.gr or {}) do
+				for _, o in ipairs(g.id == "hud" and g.gr or {}) do
+					if o.id == "show_slots" then
+						o.def = false
+					end
+				end
+			end
+		end
 	end
 	ui_options.init_opt_base()
 end

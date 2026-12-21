@@ -1,0 +1,19 @@
+<w>
+	<!-- Co-op: the PDA's Watch tab (ui_pda_coop_watch.script): the watch face's layers each player keeps on or off -->
+	<frame x="28" y="41" width="764" height="490" stretch="1">
+		<texture>ui_inGame2_pda_buttons_background</texture>
+	</frame>
+	<caption x="28" y="56" width="764" height="27" stretch="1">
+		<text font="letterica18" align="c" r="170" g="170" b="170">st_coop_pda_watch</text>
+	</caption>
+	<cap_layers x="52" y="96" width="400" height="22" stretch="1">
+		<text font="letterica18" align="l" vert_align="c" r="170" g="170" b="170">st_coop_pda_watch_layers</text>
+	</cap_layers>
+	<btn_layer x="52" y="124" width="300" height="26" stretch="1">
+		<texture>ui_button_ordinary</texture>
+		<text font="letterica16" align="l">st_coop_watch_layer_time</text>
+	</btn_layer>
+	<help x="400" y="124" width="370" height="300" stretch="1">
+		<text font="letterica16" align="l" r="170" g="170" b="170" complex_mode="1">st_coop_pda_watch_help</text>
+	</help>
+</w>

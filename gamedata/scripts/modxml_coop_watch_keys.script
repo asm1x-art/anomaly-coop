@@ -1,0 +1,39 @@
+-- The wrist watch's key (custom19, coop_watch.script) in the controls' list, and bound to H once when neither the key
+-- nor H is taken yet (the player's own binding stays after that; a TKL keyboard: no numpad keys).
+
+local OPT = "coop_watch"
+
+function on_xml_read()
+	RegisterScriptCallback("on_xml_read", function(xml_file_name, xml_obj)
+		if xml_file_name == [[ui\ui_keybinding.xml]] then
+			local group = xml_obj:query("group[name=kb_grp_common]")[1]
+			if group then
+				xml_obj:insertFromXMLString([[<command id="kb_coop_watch" exe="custom19"/>]], group, #group.kids)
+			end
+		end
+	end)
+end
+
+local function bind_default()
+	if not (key_bindings and key_bindings.kCUSTOM19 and key_bindings.kCAM_AUTOAIM) then
+		return
+	end
+	if axr_main.config:r_value(OPT, "key_given", 1, false) then
+		return
+	end
+	axr_main.config:w_value(OPT, "key_given", "true")
+	axr_main.config:save()
+	local mine = bind_to_dik(key_bindings.kCUSTOM19, -1)
+	local h = dik_to_bind(DIK_keys.DIK_H)
+	if (mine == nil or mine == 0) and h > key_bindings.kCAM_AUTOAIM + 1 then -- past kEDITOR: H is bound to nothing
+		exec_console_cmd("bind custom19 kH")
+		exec_console_cmd("cfg_save")
+	end
+end
+
+function on_game_start()
+	if not hud_watch then
+		return
+	end
+	RegisterScriptCallback("actor_on_first_update", bind_default)
+end
