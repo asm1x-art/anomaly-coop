@@ -23,7 +23,7 @@ enum EMode
 };
 
 // player_hud::load / unload of the hands models: hooks the IK on the arm bones (after the hands rig)
-void on_hands_load(IKinematicsAnimated* model, IKinematicsAnimated* model_2);
+void on_hands_load(const shared_str& section, IKinematicsAnimated* model, IKinematicsAnimated* model_2);
 // debug = true in coop_watch.ltx: a line per frame of a transition, the watch against the hand (after the bones)
 void trace(player_hud* hud, const Fmatrix& cam);
 void on_hands_unload();

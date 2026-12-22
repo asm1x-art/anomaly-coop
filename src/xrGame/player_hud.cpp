@@ -884,7 +884,7 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
 	m_hands_rig[0] = xr_new<hud_hands_rig>(m_model);
 	m_hands_rig[1] = xr_new<hud_hands_rig>(m_model_2);
 	// after the rig: the watch's IK runs first, then the rig's twist and fingers
-	hud_watch::on_hands_load(m_model, m_model_2);
+	hud_watch::on_hands_load(m_sect_name, m_model, m_model_2);
 
 	// hides the unused arm meshes
 	m_model->dcast_PKinematics()->LL_SetBoneVisible(l_arm, FALSE, TRUE);

@@ -85,13 +85,14 @@ input_functor     = coop_watch.on_input
 
 ; where the watch sits on the left forearm's twist bone (l_forearm_twist), for the hands models in general;
 ; [coop_watch_hands_<hands section>] (the outfit's player_hud_section) overrides any of these. hide_mask: hands
-; sections (* and ?, comma-separated) the watch is not worn on (exoskeletons: their screen comes later)
+; sections (* and ?, comma-separated) the watch is not worn on, its key does nothing there: exoskeletons, the Rhinos and
+; the suits with a proto-exoskeleton, but for "Zarya" (actor_hud_loner_proto), which keeps the watch
 [coop_watch_attach]
 bone              = l_forearm_twist
 ; pos, rot: unset = the engine's place (see face_side above)
 scale             = 1.0
 model             = dynamics\coop\coop_watch
-hide_mask         = *_exo
+hide_mask         = *_exo, *_exo_nosorog, actor_hud_cs_proto, actor_hud_duty_proto, actor_hud_ecolog_proto, actor_hud_freedom_proto, actor_hud_isg_proto, actor_hud_merc_proto, actor_hud_military_proto, actor_hud_monolith_proto
 
 ; the face's layers; true: shown by default (their order: [coop_watch_face] layers; each player sets them in the
 ; PDA's Watch tab)

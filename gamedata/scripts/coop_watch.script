@@ -28,10 +28,6 @@ local function vec(s)
 	return vector():set(t[1], t[2], t[3])
 end
 
-local function mask_pattern(m)
-	return "^" .. string.gsub(string.gsub(string.gsub(m, "[%^%$%(%)%%%.%[%]%+%-]", "%%%0"), "%*", ".*"), "%?", ".") .. "$"
-end
-
 local function read_cfg()
 	local A = "coop_watch_attach"
 	cfg = {
@@ -44,7 +40,6 @@ local function read_cfg()
 			scale = INI:r_float_ex(A, "scale") or 1,
 			model = INI:r_string_ex(A, "model") or "dynamics\\coop\\coop_watch",
 		},
-		hide = {},
 		layers = {},
 		face = {
 			radar_range = INI:r_float_ex("coop_watch_face", "radar_range") or 150,
@@ -52,9 +47,6 @@ local function read_cfg()
 			poll = INI:r_float_ex("coop_watch_face", "hud_poll_ms") or 500,
 		},
 	}
-	for m in string.gmatch(INI:r_string_ex(A, "hide_mask") or "", "[^,%s]+") do
-		cfg.hide[#cfg.hide + 1] = mask_pattern(m)
-	end
 	-- their order is a line of its own: the engine keeps a section's lines sorted by name
 	for id in string.gmatch(INI:r_string_ex("coop_watch_face", "layers") or "", "[^,%s]+") do
 		cfg.layers[#cfg.layers + 1] = { id = id, def = INI:r_bool_ex("coop_watch_layers", id, true) }
@@ -173,12 +165,7 @@ local placed = nil -- the hands section the model is placed for ("" for none)
 
 local function place()
 	local c = config()
-	local hands = has_item() and hands_section() or ""
-	for _, p in ipairs(c.hide) do
-		if string.find(hands, p) then
-			hands = ""
-		end
-	end
+	local hands = has_item() and not hud_watch.hidden() and hands_section() or "" -- hidden: hide_mask
 	if hands == placed then
 		return
 	end
@@ -260,6 +247,11 @@ local function actor_on_update()
 	apply_hud()
 end
 
+-- an outfit put on or taken off: at the next update, not at the next look
+local function on_item_moved()
+	check_at = 0
+end
+
 local function actor_on_first_update()
 	placed = nil
 	ensure_item()
@@ -287,4 +279,6 @@ function on_game_start()
 	end
 	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
 	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("actor_item_to_slot", on_item_moved)
+	RegisterScriptCallback("actor_item_to_ruck", on_item_moved)
 end

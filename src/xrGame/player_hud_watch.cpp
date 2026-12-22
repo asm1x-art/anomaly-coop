@@ -37,6 +37,7 @@ struct config
 	bool loaded = false;
 	shared_str item; // the inventory item that makes the watch work
 	shared_str attachment; // the script attachment of the watch (coop_watch.script)
+	shared_str hide_mask; // hands sections the watch is not worn on
 	float tap_time = 0.25f; // a press shorter than this is a glance
 	float glance_time = 3.f; // a glance stays this long after a tap
 	float glance_in = 0.25f, glance_out = 0.25f, full_in = 0.35f, full_out = 0.3f; // seconds
@@ -144,6 +145,7 @@ void load_config()
 	c.tap_time = read_float(ini, S, "tap_time", 0.25f);
 	c.glance_time = read_float(ini, S, "glance_time", 3.f);
 	c.glance_in = _max(read_float(ini, S, "glance_in_time", 0.25f), 0.01f);
+	c.hide_mask = read_str(ini, "coop_watch_attach", "hide_mask", "");
 	c.glance_out = _max(read_float(ini, S, "glance_out_time", 0.25f), 0.01f);
 	c.full_in = _max(read_float(ini, S, "full_in_time", 0.35f), 0.01f);
 	c.full_out = _max(read_float(ini, S, "full_out_time", 0.3f), 0.01f);
@@ -216,6 +218,8 @@ void notify(LPCSTR kind, int value)
 }
 
 float ease(float t)
+shared_str g_hands; // the hands' section (the outfit's player_hud_section)
+bool g_hidden = false; // these hands are in hide_mask: no watch on them, its key does nothing
 {
 	clamp(t, 0.f, 1.f);
 	return t * t * (3.f - 2.f * t);
@@ -294,7 +298,7 @@ bool actor_ok()
 
 bool has_watch()
 {
-	return g_cfg.loaded && g_actor && (!g_cfg.item.size() || g_actor->inventory().GetItemFromInventory(g_cfg.item.c_str()));
+	return g_cfg.loaded && !g_hidden && g_actor && (!g_cfg.item.size() || g_actor->inventory().GetItemFromInventory(g_cfg.item.c_str()));
 }
 
 void start_full()
@@ -304,6 +308,15 @@ void start_full()
 	{
 		// the last full mode's weapon is not back yet
 		g_prev_slot = g_restore_slot;
+void find_hidden()
+{
+	g_hidden = false;
+	string256 mask;
+	const int n = g_hands.size() && g_cfg.hide_mask.size() ? _GetItemCount(g_cfg.hide_mask.c_str()) : 0;
+	for (int i = 0; i < n && !g_hidden; ++i)
+		g_hidden = PatternMatch(g_hands.c_str(), _Trim(_GetItem(g_cfg.hide_mask.c_str(), i, mask)));
+}
+
 		g_restore_slot = NO_ACTIVE_SLOT;
 		g_holstered = true;
 	}
@@ -803,7 +816,7 @@ Fmatrix watch_offset()
 
 } // namespace
 
-void on_hands_load(IKinematicsAnimated* model, IKinematicsAnimated* model_2)
+void on_hands_load(const shared_str& section, IKinematicsAnimated* model, IKinematicsAnimated* model_2)
 {
 	if (!g_cfg.loaded)
 		load_config();
@@ -826,7 +839,7 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 	const float dt = Device.fTimeDelta;
 
 	// ---- the state
-	if (g_mode != eOff && !actor_ok())
+	if (g_mode != eOff && (!actor_ok() || !has_watch())) // also: a suit without the watch put on
 		leave();
 	if (g_mode != eOff)
 	{
@@ -995,6 +1008,8 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 				if (to.dotproduct(on_fore.j) > 0.f)
 					axis_rotation(r, Fvector(on_fore.i).normalize_safe(), -g_cfg.full_bend * wr);
 				turn_about(A->L_wrist, r, A->L_wrist.c);
+	g_hands = section;
+	find_hidden();
 			}
 		}
 	}
@@ -1217,7 +1232,7 @@ void render_screen()
 	Render->RenderToTarget(Render->rtWatch);
 }
 
-// ---- Lua: hud_watch.mode() 0 off, 1 glance, 2 full; .blend() 0..1; .set_mode(m) as watch_mode ------------
+// ---- Lua: hud_watch.mode() 0 off, 1 glance, 2 full; .blend() 0..1; .set_mode(m) as watch_mode; .hidden() ------------
 static int script_mode() { return mode(); }
 // the face's square in the screen's top left, its side this part of the screen's height: shaders\r3\watch_screen.ps
 // WATCH_FACE must be the same
@@ -1264,7 +1279,7 @@ public:
 
 static void script_set_mode(int m)
 {
-	if (!g_cfg.loaded || !actor_ok())
+	if (!actor_ok() || !has_watch())
 		return;
 	if (m == 0)
 	{
@@ -1309,3 +1324,6 @@ void register_console_commands()
 	CMD1(CCC_WatchMode, "watch_mode");
 }
 } // namespace hud_watch
+static bool script_hidden() { return g_hidden; }
+		def("hidden", &script_hidden),
+		find_hidden();
