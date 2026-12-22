@@ -35,10 +35,21 @@ public:
 	// cost of a bone pass with and without the layer.
 	void selftest();
 
+	// The fingertip (thumb 0, index 1 ...) in the hand's frame with the pose's flex over the bind pose.
+	bool pose_tip(int side, int finger, int pose, Fvector& tip) const;
+	// Bends the finger so that its tip comes to the target (in the hand's frame), from the pose's flex; false: another
+	// skeleton. miss: how far the tip stays from it (m), swing: how much the base joint turned for it (radians).
+	bool reach(int side, int finger, int pose, const Fvector& target, float weight, float& miss, float& swing);
+	void reach_off(int side);
+	// the fingertip as it is now, in the model's space
+	bool tip_now(int side, int finger, Fvector& tip) const;
+	IKinematicsAnimated* model() const { return m_model; }
+
 	struct arm;
 	struct joint;
 
 private:
+	bool finger_tip(int side, int finger);
 	void frame_begin();
 	void update_poses(float dt);
 	void bind_config();
@@ -65,6 +76,11 @@ private:
 		u32 frame;
 	} m_life[2][5];
 
+	Fvector m_tip[2][5]; // the touching point of a fingertip in its last bone's frame, found on the mesh
+	int m_tip_known[2][5]; // 0 not looked for, 1 found, -1 none
+	float m_reach_w[2][5];
+	Fmatrix m_reach_local[2][5][3];
+
 	static void _BCL hand_callback(CBoneInstance* B);
 	static void _BCL finger_callback(CBoneInstance* B);
 };
@@ -72,6 +88,8 @@ private:
 // The watch (player_hud_watch.cpp): a named pose on one side (0 left, 1 right) by weight 0..1, over the rules; weight 0
 // gives the side back to the rules.
 void hud_hands_override_pose(int side, LPCSTR name, float weight);
+hud_hands_rig* hud_hands_find_rig(IKinematicsAnimated* model);
+int hud_hands_find_pose(LPCSTR name);
 
 // Console: hud_hands_twist, hud_hands_fingers, hud_hands_finger_life, hud_hands_reload, hud_hands_pose, hud_hands_dump
 void hud_hands_register_console_commands();

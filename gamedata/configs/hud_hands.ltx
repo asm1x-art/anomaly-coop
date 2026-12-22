@@ -119,15 +119,34 @@ r_middle  = 66, 60, 33
 r_ring    = 65, 60, 30
 r_little  = 72, 70, 21
 
-; the wrist watch's full mode (player_hud_watch.cpp): the right index finger out to press the watch's buttons
+; the wrist watch up (player_hud_watch.cpp): the left palm to the eye, the fingers half curled
+[hud_hands_pose_watch]
+l_thumb   = 12, 0, 4
+l_index   = 36, 26, 8
+l_middle  = 46, 20, 2
+l_ring    = 43, 20, 1
+l_little  = 45, 23, -4
+; the base joint turned in the hand's frame (axis * deg): the bind pose spreads the fingers and their flex axes lean
+; to the thumb; only a pose held whole (the watch's) uses it
+l_index_turn  = 16.2, -20.6, -0.2
+l_middle_turn = 10.7, -12.2, -1.6
+l_ring_turn   = -1.6, -0.7, 0.7
+l_little_turn = -4.5, -7.1, 1.3
+r_thumb   = 1, 8, 15
+r_index   = -22, -17, 8
+r_middle  = 24, 42, 2
+r_ring    = 24, 40, 3
+r_little  = 29, 39, -17
+
+; the wrist watch's full mode (player_hud_watch.cpp): the right index finger and thumb on the watch's buttons
 [hud_hands_pose_point]
 l_thumb   = 9, 0, 13
 l_index   = -21, -2, 13
 l_middle  = 4, 17, -8
 l_ring    = 7, 17, -2
 l_little  = 16, 10, -16
-r_thumb   = 15, 25, 30
-r_index   = -12, -8, 4
-r_middle  = 60, 58, 25
-r_ring    = 62, 60, 25
-r_little  = 68, 66, 15
+r_thumb   = 4, 16, 10
+r_index   = -9, 22, 10
+r_middle  = 62, 62, 30
+r_ring    = 64, 62, 30
+r_little  = 68, 66, 20

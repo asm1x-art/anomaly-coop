@@ -4,6 +4,8 @@
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
 #include "../Include/xrRender/animation_blend.h"
+#include "../xrEngine/bone.h"
+#include "../xrEngine/ennumerateVertices.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 
@@ -27,6 +29,7 @@ struct config
 	{
 		shared_str name;
 		float flex[2][5][3];
+		Fvector turn[2][5]; // the base joint turned in the hand's frame (axis * radians), poses held whole only
 	};
 	xr_vector<pose> poses;
 	struct rule
@@ -40,6 +43,7 @@ struct config
 	float pose_blend_time = 0.25f;
 	float life_gain = 0.f, life_w0 = 0.f, life_zeta = 0.f, life_max = 0.f, life_share[3] = {}, life_speed_max = 0.f;
 	float finger_length = 0.08f;
+	float tip_pad = 0.7f; // where a fingertip touches: 0 its very end, more: toward the pad
 	int life_open_pose = -1, life_grip_pose = -1; // the base joint's flex between them fades the spring out
 	int forced_pose[2] = {-1, -1}; // hud_hands_pose: -1 none (rules), -2 off
 	float forced_weight[2] = {0.f, 0.f};
@@ -49,6 +53,9 @@ config g_cfg;
 int g_override_pose[2] = {-1, -1};
 float g_override_weight[2] = {0.f, 0.f};
 xr_vector<hud_hands_rig*> g_rigs;
+
+// the watch poses the fingers with hud_hands_fingers off too (then nothing else of the layer moves them)
+bool fingers_on() { return psHudHandsFlags.test(HUD_HANDS_FINGERS) || g_override_pose[0] >= 0 || g_override_pose[1] >= 0; }
 
 LPCSTR joint_bone(string64& buf, int side, int finger, int j)
 {
@@ -150,6 +157,10 @@ void load_config()
 			{
 				xr_sprintf(key, "%c_%s", s ? 'r' : 'l', finger_names[f]);
 				read_vec3(ini, name, key, p.flex[s][f], d2r);
+				xr_sprintf(key, "%c_%s_turn", s ? 'r' : 'l', finger_names[f]);
+				float t[3];
+				read_vec3(ini, name, key, t, d2r, "0, 0, 0");
+				p.turn[s][f].set(t[0], t[1], t[2]);
 			}
 		c.poses.push_back(p);
 	}
@@ -177,6 +188,7 @@ void load_config()
 		}
 	}
 
+	c.tip_pad = read_float(ini, S, "tip_pad", 0.7f);
 	c.life_open_pose = ini.line_exist(S, "life_open_pose") ? find_pose(ini.r_string(S, "life_open_pose")) : -1;
 	c.life_grip_pose = ini.line_exist(S, "life_grip_pose") ? find_pose(ini.r_string(S, "life_grip_pose")) : -1;
 	for (int s = 0; s < 2; ++s)
@@ -238,6 +250,8 @@ hud_hands_rig::hud_hands_rig(IKinematicsAnimated* model) : m_model(model), m_fra
 	ZeroMemory(m_joints, sizeof(m_joints));
 	ZeroMemory(m_pose_flex, sizeof(m_pose_flex));
 	ZeroMemory(m_life, sizeof(m_life));
+	ZeroMemory(m_tip_known, sizeof(m_tip_known));
+	ZeroMemory(m_reach_w, sizeof(m_reach_w));
 	m_rule_pose[0] = m_rule_pose[1] = -1;
 	m_rule_weight[0] = m_rule_weight[1] = 0.f;
 	m_pose_total[0] = m_pose_total[1] = 0.f;
@@ -410,7 +424,7 @@ void hud_hands_rig::update_poses(float dt)
 	for (int s = 0; s < 2; ++s)
 	{
 		int pose = m_rule_pose[s];
-		float weight = m_rule_weight[s];
+		float weight = psHudHandsFlags.test(HUD_HANDS_FINGERS) ? m_rule_weight[s] : 0.f;
 		if (g_cfg.forced_pose[s] != -1)
 		{
 			pose = g_cfg.forced_pose[s];
@@ -427,7 +441,11 @@ void hud_hands_rig::update_poses(float dt)
 		for (u32 p = 0; p < W.size(); ++p)
 		{
 			const float target = int(p) == pose ? weight : 0.f;
-			W[p] = W[p] < target ? _min(W[p] + step, target) : _max(W[p] - step, target);
+			// the watch eases its pose itself, with the arm: a second easing here would bring the fingers in late
+			if (int(p) == g_override_pose[s] && pose == g_override_pose[s])
+				W[p] = target;
+			else
+				W[p] = W[p] < target ? _min(W[p] + step, target) : _max(W[p] - step, target);
 			if (W[p] <= 0.f)
 				continue;
 			total += W[p];
@@ -443,6 +461,191 @@ void hud_hands_rig::update_poses(float dt)
 	}
 }
 
+static void blend_local(Fmatrix& out, const Fmatrix& a, const Fmatrix& b, float t)
+{
+	Fquaternion qa, qb, q;
+	quat_of(a, qa);
+	quat_of(b, qb);
+	q.slerp(qa, qb, t);
+	out.rotation(q);
+	out.c.lerp(a.c, b.c, t);
+}
+
+// ---- a fingertip to a point ----------------------------------------------------------------------------------------
+struct tip_enum : SEnumVerticesCallback
+{
+	Fmatrix to_bone;
+	Fvector dir, best;
+	Fvector back; // toward the joint before: the faces shared with it are not the fingertip
+	float top = -1000.f;
+	void operator()(const Fvector& p) override
+	{
+		Fvector v;
+		to_bone.transform_tiny(v, p);
+		if (v.dotproduct(back) > 0.f || v.magnitude() > 0.034f)
+			return;
+		const float d = dir.square_magnitude() > 0.f ? v.dotproduct(dir) : v.magnitude();
+		if (d > top)
+		{
+			top = d;
+			best = v;
+		}
+	}
+};
+
+// the touching point: the skin's farthest point between the finger's end and its pad
+bool hud_hands_rig::finger_tip(int side, int finger)
+{
+	int& known = m_tip_known[side][finger];
+	if (known)
+		return known > 0;
+	known = -1;
+	const joint* J = m_joints[side][finger][2];
+	const arm* A = m_arms[side];
+	if (!J || !A || m_joints[side][finger][0]->parent != A->hand)
+		return false;
+	IKinematics* K = m_model->dcast_PKinematics();
+	Fmatrix bind = K->LL_GetData(J->id).bind_transform;
+	for (u16 p = J->parent; p != BI_NONE; p = K->LL_GetData(p).GetParentID())
+		bind.mulA_43(K->LL_GetData(p).bind_transform);
+	tip_enum E;
+	E.to_bone.invert(bind);
+	E.back = Fmatrix().invert(J->bind_local).c;
+	// the finger's end is the skin farthest from the joint (the last bone has no child to show the direction, and its
+	// frame may be turned any way), the pad's side is where the end goes as the joint bends
+	E.dir.set(0.f, 0.f, 0.f);
+	E.best.set(0.f, 0.f, 0.f);
+	K->EnumBoneVertices(E, J->id);
+	Fvector end = E.best, bent;
+	end.normalize_safe();
+	Fmatrix r;
+	axis_rotation(r, J->bind.axis, 0.01f);
+	r.transform_dir(bent, end);
+	bent.sub(end).normalize_safe();
+	E.dir.mad(end, bent, g_cfg.tip_pad).normalize_safe();
+	E.top = -1000.f;
+	K->EnumBoneVertices(E, J->id);
+	if (E.top < 0.003f)
+	{
+		Msg("! hud_hands: no skin at the tip of %c_%s", side ? 'r' : 'l', finger_names[finger]);
+		return false;
+	}
+	m_tip[side][finger] = E.best;
+	known = 1;
+	return true;
+}
+
+static void flexed(Fmatrix& out, const hud_hands_rig::joint* J, float flex);
+
+bool hud_hands_rig::pose_tip(int side, int finger, int pose, Fvector& tip) const
+{
+	if (pose < 0 || !const_cast<hud_hands_rig*>(this)->finger_tip(side, finger))
+		return false;
+	tip = m_tip[side][finger];
+	for (int j = 2; j >= 0; --j)
+	{
+		Fmatrix m;
+		flexed(m, m_joints[side][finger][j], g_cfg.poses[pose].flex[side][finger][j]);
+		m.transform_tiny(tip);
+	}
+	return true;
+}
+
+bool hud_hands_rig::reach(int side, int finger, int pose, const Fvector& target, float weight, float& miss, float& swing)
+{
+	if (pose < 0 || !finger_tip(side, finger))
+		return false;
+	joint* const* J = m_joints[side][finger];
+	const float* f = g_cfg.poses[pose].flex[side][finger];
+	Fmatrix* L = m_reach_local[side][finger];
+	// the middle and the tip joint bend together (from the pose toward their limits) until the tip is as far from the
+	// base as the target is; then the base joint turns it onto the target
+	Fvector want, tip;
+	want.sub(target, J[0]->bind_local.c);
+	const float dist = want.magnitude();
+	auto over = [&](float s) // how much farther than the target the tip comes with the bend s (0: the pose)
+	{
+		for (int j = 1; j < 3; ++j)
+			flexed(L[j], J[j], f[j] + ((s > 0.f ? J[j]->bind.hi : J[j]->bind.lo) - f[j]) * _abs(s));
+		L[2].transform_tiny(tip, m_tip[side][finger]);
+		L[1].transform_tiny(tip);
+		return tip.magnitude() - dist;
+	};
+	// the bend nearest to the pose that reaches; out of reach: the nearest it can get
+	const float at_pose = over(0.f), step = 0.05f;
+	float best = 0.f, best_miss = _abs(at_pose), prev[2] = {at_pose, at_pose};
+	bool found = false;
+	for (int i = 1; i <= 20 && !found; ++i)
+		for (int k = 0; k < 2 && !found; ++k)
+		{
+			const float sign = k ? -1.f : 1.f, s = sign * step * float(i), d = over(s);
+			if ((d > 0.f) != (prev[k] > 0.f))
+			{
+				float a = s - sign * step, b = s;
+				for (int n = 0; n < 12; ++n)
+				{
+					const float m = (a + b) * 0.5f;
+					((over(m) > 0.f) == (prev[k] > 0.f) ? a : b) = m;
+				}
+				best = b;
+				found = true;
+			}
+			else if (_abs(d) < best_miss)
+			{
+				best = s;
+				best_miss = _abs(d);
+			}
+			prev[k] = d;
+		}
+	over(best);
+	flexed(L[0], J[0], f[0]);
+	Fvector dir, axis;
+	L[0].transform_dir(dir, tip);
+	miss = _abs(tip.magnitude() - dist);
+	dir.normalize_safe();
+	want.normalize_safe();
+	axis.crossproduct(dir, want);
+	const float sn = axis.magnitude();
+	swing = atan2f(sn, dir.dotproduct(want));
+	if (sn > 1e-5f)
+	{
+		axis.div(sn);
+		Fmatrix r, m;
+		Fvector t;
+		axis_rotation(r, axis, swing);
+		r.transform_dir(t, dir);
+		if (t.dotproduct(want) < 0.9999f) // the other sign is the right one
+			axis_rotation(r, axis, -swing);
+		const Fvector c = L[0].c;
+		m.mul_43(r, L[0]);
+		L[0] = m;
+		L[0].c = c;
+	}
+	m_reach_w[side][finger] = weight;
+	return true;
+}
+
+void hud_hands_rig::reach_off(int side)
+{
+	for (int f = 0; f < 5; ++f)
+		m_reach_w[side][f] = 0.f;
+}
+
+bool hud_hands_rig::tip_now(int side, int finger, Fvector& tip) const
+{
+	if (m_tip_known[side][finger] <= 0)
+		return false;
+	m_joints[side][finger][2]->inst->mTransform.transform_tiny(tip, m_tip[side][finger]);
+	return true;
+}
+
+static void flexed(Fmatrix& out, const hud_hands_rig::joint* J, float flex)
+{
+	Fmatrix r;
+	axis_rotation(r, J->bind.axis, flex);
+	out.mul_43(J->bind_local, r);
+}
+
 void hud_hands_rig::frame_begin()
 {
 	if (m_frame == Device.dwFrame)
@@ -451,7 +654,7 @@ void hud_hands_rig::frame_begin()
 	m_dt = clampr(Device.fTimeDelta, 0.f, 0.1f);
 	if (m_config_version != g_cfg.version)
 		bind_config();
-	if (psHudHandsFlags.test(HUD_HANDS_FINGERS) && g_cfg.loaded)
+	if (fingers_on() && g_cfg.loaded)
 		update_poses(m_dt);
 }
 
@@ -478,9 +681,20 @@ void _BCL hud_hands_rig::finger_callback(CBoneInstance* B)
 {
 	joint* J = static_cast<joint*>(B->callback_param());
 	call_previous(B, J, finger_callback);
-	if (B != J->inst || !psHudHandsFlags.test(HUD_HANDS_FINGERS) || !g_cfg.loaded)
+	if (B != J->inst || !fingers_on() || !g_cfg.loaded)
 		return;
 	hud_hands_rig* R = J->owner;
+	if (const float w = R->m_reach_w[J->side][J->finger])
+	{
+		// the watch's buttons: the finger is solved to its target
+		const Fmatrix& P = R->m_model->dcast_PKinematics()->LL_GetBoneInstance(J->parent).mTransform;
+		Fmatrix inv, local, l;
+		inv.invert(P);
+		local.mul_43(inv, B->mTransform);
+		blend_local(l, local, R->m_reach_local[J->side][J->finger][J->j], w);
+		B->mTransform.mul_43(P, l);
+		return;
+	}
 	IKinematics* K = R->m_model->dcast_PKinematics();
 	if (!K->LL_GetBoneVisible(J->id))
 		return;
@@ -501,7 +715,7 @@ void _BCL hud_hands_rig::finger_callback(CBoneInstance* B)
 			if (_abs(b - a) > 1e-3f)
 				L.open = 1.f - clampr((finger_flex(P, B->mTransform, J->bind) - a) / (b - a), 0.f, 1.f);
 		}
-		if (psHudHandsFlags.test(HUD_HANDS_LIFE) && g_cfg.life_gain > 0.f && R->m_dt > 0.f)
+		if (psHudHandsFlags.test(HUD_HANDS_FINGERS) && psHudHandsFlags.test(HUD_HANDS_LIFE) && g_cfg.life_gain > 0.f && R->m_dt > 0.f)
 		{
 			const Fvector& p = B->mTransform.c;
 			Fvector vel, acc;
@@ -539,6 +753,31 @@ void _BCL hud_hands_rig::finger_callback(CBoneInstance* B)
 		                   : 0.f;
 	if (pose_w <= 0.f && _abs(life) < 1e-4f)
 	{
+		J->added = 0.f;
+		return;
+	}
+	// the watch's pose is the whole joint, not only its flex: the same fingers whatever the hands play under it
+	if (g_override_pose[J->side] >= 0 && g_cfg.forced_pose[J->side] == -1)
+	{
+		const config::pose& pose = g_cfg.poses[g_override_pose[J->side]];
+		Fmatrix inv, local, l, held;
+		flexed(held, J, pose.flex[J->side][J->finger][J->j]);
+		const float turn = pose.turn[J->side][J->finger].magnitude();
+		if (J->j == 0 && turn > 1e-4f)
+		{
+			Fvector axis = pose.turn[J->side][J->finger];
+			axis.div(turn);
+			Fmatrix r, m = held;
+			axis_rotation(r, axis, -turn); // axis_rotation turns the other way round
+			m.c.set(0.f, 0.f, 0.f);
+			held.mul_43(r, m);
+			held.c = J->bind_local.c;
+		}
+		inv.invert(P);
+		local.mul_43(inv, B->mTransform);
+		blend_local(l, local, held, g_override_weight[J->side]);
+		B->mTransform.mul_43(P, l);
+		J->flex = finger_flex(P, B->mTransform, J->bind);
 		J->added = 0.f;
 		return;
 	}
@@ -715,6 +954,16 @@ void hud_hands_override_pose(int side, LPCSTR name, float weight)
 	g_override_pose[side] = (weight > 0.f && name && *name) ? find_pose(name) : -1;
 	g_override_weight[side] = weight;
 }
+
+hud_hands_rig* hud_hands_find_rig(IKinematicsAnimated* model)
+{
+	for (u32 i = 0; i < g_rigs.size(); ++i)
+		if (g_rigs[i]->model() == model)
+			return g_rigs[i];
+	return nullptr;
+}
+
+int hud_hands_find_pose(LPCSTR name) { return find_pose(name); }
 
 void hud_hands_register_console_commands()
 {

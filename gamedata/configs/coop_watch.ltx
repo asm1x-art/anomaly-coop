@@ -27,37 +27,47 @@ face_side         = palm
 palm_flip         = false
 wrist_gap         = 0.035  ; m from the hand's joint toward the elbow
 face_roll         = 0
+; a thick sleeve would cover the screen (its glass is screen_height over the forearm's axis): the watch then sits higher,
+; by up to sleeve_lift (m)
+screen_height     = 0.0308
+sleeve_lift       = 0.015
 
-; the glance: the arm stays in its own pose (the grip), the face turns toward the eye by at most glance_turn (deg),
-; 12 o'clock goes glance_upright of the way up, the watch is lifted by glance_lift (the eye's frame: x right, y up,
-; z forward; m) and brought glance_pull (m) nearer the eye. glance_mode = frame: the watch goes to glance_pos/rot
-glance_mode       = turn
-glance_turn       = 60
-glance_upright    = 0.5
-glance_lift       = -0.03, 0.045, -0.02
-glance_pull       = 0.03
-; the hand out of sight in the animation (one-handed pistol): the watch goes to glance_pos/rot once its height over
-; depth is glance_low_span below glance_low
-glance_low        = -0.45
-glance_low_span   = 0.15
-; where the watch is in front of the eye (the eye's frame). rot 0, 0, 0: the face to the eye, 12 o'clock up, the hand
-; to the right; full_* is the full mode
-glance_pos        = -0.10, -0.035, 0.25
-glance_rot        = 0, 20, 10
-full_pos          = 0.0, -0.035, 0.28
-full_rot          = 0, 25, 0
+; worn: a weapon in the hands and the watch down. The hand stays on the weapon as its animation has it; the forearm
+; swings about the hand's joint by idle_swing (deg round the eye's up and right axes) and the watch rolls about the
+; forearm toward the eye by at most idle_roll (deg). There from the first frame of a draw; off in the aim, idle_time s to come and go
+idle_swing        = 0, -22
+idle_roll         = 60
+idle_time         = 0.3
+
+; the glance and the full mode hold the left arm alike, for every weapon: where the watch is in front of the eye (the
+; eye's frame: x right, y up, z forward; m, deg). rot 0, 0, 0: the face to the eye, 12 o'clock up, the hand to the right
+glance_pos        = -0.105, -0.042, 0.265
+glance_rot        = 12, -10, -42
+; the picture on the screen turned clockwise (deg), so that it is upright while the forearm goes up and to the right
+face_turn         = 42
 
 ; the weapon in a glance: moved by weapon_pos (m), turned by weapon_rot (deg)
-weapon_pos        = 0.02, 0.01, 0
+weapon_pos        = 0, 0, 0
 weapon_rot        = 0, 0, 0
 
-; the right hand in the full mode, in the watch's frame (x 6 o'clock, y out of the face, z 3 o'clock)
-rhand_pos         = 0.03, 0.0, 0.13
-rhand_rot         = 0, 0, 0
+; the full mode: the right hand's index finger lies on the upper right button, the thumb on the lower right one. The
+; buttons' outer faces in the watch's frame (m: x 6 o'clock, y out of the face, z 3 o'clock); the hand's place comes from
+; them and from its own fingertips, rhand_rot (deg) is how it is turned
+button_upper      = -0.0091, 0.0290, 0.0230
+button_lower      = 0.0104, 0.0290, 0.0224
+; a press (the left mouse button, the wheel up: the index finger; the wheel down: the thumb): the finger draws back by
+; press_lift, pushes press_depth in (m), all in press_time s; the layer changes at the bottom of the push
+press_time        = 0.22
+press_lift        = 0.005
+press_depth       = 0.001
+rhand_rot         = -14.1, 5.0, -10.0
 ; the hands against the forearm (deg) when the IK holds them
 lwrist_rot        = 0, 0, 0
 rwrist_rot        = 0, 0, 0
-lhand_pose        = relaxed ; finger poses (hud_hands.ltx [hud_hands_pose_<name>])
+; the left hand bends back at the wrist (deg) while the right one is at the buttons, to make room for it; the watch and
+; the forearm stay
+full_wrist_bend   = 18
+lhand_pose        = watch   ; finger poses (hud_hands.ltx [hud_hands_pose_<name>])
 lhand_pose_weight = 1.0
 rhand_pose        = point
 rhand_pose_weight = 1.0
@@ -83,15 +93,16 @@ scale             = 1.0
 model             = dynamics\coop\coop_watch
 hide_mask         = *_exo
 
-; the face's layers, in the order they come with the mouse wheel; on: shown by default (each player sets them in the
+; the face's layers; true: shown by default (their order: [coop_watch_face] layers; each player sets them in the
 ; PDA's Watch tab)
 [coop_watch_layers]
-time              = true
 radar             = true
+time              = true
 dose              = true
 surge             = true
 
 [coop_watch_face]
+layers            = radar, time, dose, surge ; the order they come with the mouse wheel
 radar_range       = 150    ; m the radar's edge is away
 radar_marks       = true   ; the PDA's own marks too (not only the group)
 arc_warn          = 0.3    ; an arc below this blinks

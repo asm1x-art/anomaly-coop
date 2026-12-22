@@ -18,10 +18,14 @@
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
+#include "../xrEngine/bone.h"
+#include "../xrEngine/ennumerateVertices.h"
 #include "../Include/xrRender/UIRender.h"
 #include "ai_space.h"
 
 using namespace hud_hands_math;
+
+extern ENGINE_API float g_watch_face_turn; // to the shader (watch_screen.ps)
 
 namespace hud_watch
 {
@@ -36,8 +40,11 @@ struct config
 	float tap_time = 0.25f; // a press shorter than this is a glance
 	float glance_time = 3.f; // a glance stays this long after a tap
 	float glance_in = 0.25f, glance_out = 0.25f, full_in = 0.35f, full_out = 0.3f; // seconds
-	Fmatrix glance_frame, full_frame; // the watch in the HUD frame
-	Fmatrix rhand_frame; // the right hand in the watch's frame (full mode)
+	Fmatrix glance_frame; // the watch in the eye's frame, the glance and the full mode alike
+	Fmatrix rhand_frame; // the right hand in the watch's frame (full mode); its place comes from the buttons
+	Fvector button[2] = {{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}}; // lower (the thumb's), upper (the index finger's)
+	float full_bend = 0.f; // radians: the left hand bent back at the wrist while the right one is at the buttons
+	float press_time = 0.2f, press_lift = 0.f, press_depth = 0.f;
 	Fvector wpn_pos = {0.f, 0.f, 0.f}, wpn_rot = {0.f, 0.f, 0.f}; // the weapon's glance offset (rot in radians)
 	Fmatrix watch_offset; // the watch on l_forearm_twist when the attachment is not found
 	Fvector lwrist = {0.f, 0.f, 0.f}, rwrist = {0.f, 0.f, 0.f}; // hands against the forearm (radians, hpb)
@@ -58,16 +65,14 @@ struct config
 	bool palm_flip = false;
 	float wrist_gap = 0.045f;
 	float face_roll = 0.f; // radians
-	// glance: the arm's own pose, the face turned toward the eye by at most glance_turn, lifted by glance_lift (HUD
-	// frame, m) and brought glance_pull nearer the eye; glance_upright of the way 12 o'clock goes up
-	bool glance_turn_mode = true;
-	float glance_turn = 1.f; // radians
-	Fvector glance_lift = {0.f, 0.f, 0.f};
-	float glance_pull = 0.f;
-	float glance_upright = 0.5f;
-	// when the animation keeps the hand out of sight (a one-handed pistol, the hand down) the glance goes to
-	// glance_pos/rot instead: fully once the watch is glance_low_span (height/depth) below glance_low
-	float glance_low = -0.3f, glance_low_span = 0.15f;
+	float screen_height = 0.f, sleeve_lift = 0.f; // the glass over the forearm's axis; how far a thick sleeve may lift it
+	// worn (a weapon in the hands, the watch down): the hand stays on the weapon as the animation has it, the forearm
+	// swings about the hand's joint by idle_swing (round the eye's up and right axes, radians) and the watch rolls about
+	// the forearm toward the eye by at most idle_roll
+	Fvector2 idle_swing = {0.f, 0.f};
+	float idle_roll = 0.f; // radians
+	float idle_time = 0.3f; // seconds to take and to leave it (reloads, sprint, aiming)
+	float face_turn = 0.f; // radians: the picture on the screen, clockwise
 	bool debug = false;
 };
 config g_cfg;
@@ -122,6 +127,7 @@ void load_config()
 {
 	config& c = g_cfg;
 	c = config();
+	c.glance_frame.identity();
 	string_path path;
 	if (!FS.exist(path, "$game_config$", "coop_watch.ltx"))
 	{
@@ -142,8 +148,13 @@ void load_config()
 	c.full_in = _max(read_float(ini, S, "full_in_time", 0.35f), 0.01f);
 	c.full_out = _max(read_float(ini, S, "full_out_time", 0.3f), 0.01f);
 	c.glance_frame = frame_of(read_vec(ini, S, "glance_pos", "-0.05, -0.08, 0.25"), read_vec(ini, S, "glance_rot", "0, 0, 0"));
-	c.full_frame = frame_of(read_vec(ini, S, "full_pos", "0, -0.03, 0.2"), read_vec(ini, S, "full_rot", "0, 0, 0"));
-	c.rhand_frame = plain_frame(read_vec(ini, S, "rhand_pos", "0.05, 0, 0"), read_vec(ini, S, "rhand_rot", "0, 0, 0"));
+	c.rhand_frame = plain_frame(Fvector().set(0.f, 0.f, 0.f), read_vec(ini, S, "rhand_rot", "0, 0, 0"));
+	c.button[0] = read_vec(ini, S, "button_lower", "0.0104, 0.0255, 0.0224");
+	c.button[1] = read_vec(ini, S, "button_upper", "-0.0091, 0.0247, 0.0230");
+	c.full_bend = deg2rad(read_float(ini, S, "full_wrist_bend", 0.f));
+	c.press_time = _max(read_float(ini, S, "press_time", 0.2f), 0.01f);
+	c.press_lift = read_float(ini, S, "press_lift", 0.004f);
+	c.press_depth = read_float(ini, S, "press_depth", 0.001f);
 	c.wpn_pos = read_vec(ini, S, "weapon_pos", "0.02, 0.04, -0.02");
 	Fvector r = read_vec(ini, S, "weapon_rot", "0, -8, 0");
 	c.wpn_rot.set(deg2rad(r.x), deg2rad(r.y), deg2rad(r.z));
@@ -167,14 +178,15 @@ void load_config()
 	c.face_palm = xr_strcmp(read_str(ini, S, "face_side", "palm"), "back") != 0;
 	c.palm_flip = !!READ_IF_EXISTS((&ini), r_bool, S, "palm_flip", false);
 	c.wrist_gap = read_float(ini, S, "wrist_gap", 0.045f);
+	c.screen_height = read_float(ini, S, "screen_height", 0.0308f);
+	c.sleeve_lift = read_float(ini, S, "sleeve_lift", 0.f);
 	c.face_roll = deg2rad(read_float(ini, S, "face_roll", 0.f));
-	c.glance_turn_mode = xr_strcmp(read_str(ini, S, "glance_mode", "turn"), "frame") != 0;
-	c.glance_turn = deg2rad(read_float(ini, S, "glance_turn", 60.f));
-	c.glance_lift = read_vec(ini, S, "glance_lift", "0, 0.015, -0.02");
-	c.glance_pull = read_float(ini, S, "glance_pull", 0.f);
-	c.glance_upright = read_float(ini, S, "glance_upright", 0.5f);
-	c.glance_low = read_float(ini, S, "glance_low", -0.3f);
-	c.glance_low_span = _max(read_float(ini, S, "glance_low_span", 0.15f), 0.01f);
+	r = read_vec(ini, S, "idle_swing", "0, 0, 0");
+	c.idle_swing.set(deg2rad(r.x), deg2rad(r.y));
+	c.idle_roll = deg2rad(read_float(ini, S, "idle_roll", 0.f));
+	c.idle_time = _max(read_float(ini, S, "idle_time", 0.3f), 0.01f);
+	c.face_turn = deg2rad(read_float(ini, S, "face_turn", 0.f));
+	g_watch_face_turn = c.face_turn;
 	c.debug = !!READ_IF_EXISTS((&ini), r_bool, S, "debug", false);
 	c.loaded = true;
 }
@@ -190,6 +202,8 @@ float g_wr = 0.f; // the right arm's weight: only with nothing in the right hand
 bool g_empty_motion = false; // the hands play cfg.empty_motion (nothing in them, the watch up)
 u16 g_prev_slot = NO_ACTIVE_SLOT; // the slot to take back after the full mode
 bool g_holstered = false; // the full mode put the weapon away
+u16 g_restore_slot = NO_ACTIVE_SLOT; // the weapon to take back once the right hand has left the buttons
+float g_wi = 0.f; // the worn pose's weight
 xr_object_id g_device = OBJECT_ID_NONE; // the device (detector) the watch took out of the left hand
 
 void notify(LPCSTR kind, int value)
@@ -199,6 +213,68 @@ void notify(LPCSTR kind, int value)
 	::luabind::functor<void> f;
 	if (ai().script_engine().functor(g_cfg.input_functor.c_str(), f))
 		f(kind, value);
+}
+
+float ease(float t)
+{
+	clamp(t, 0.f, 1.f);
+	return t * t * (3.f - 2.f * t);
+}
+
+// ---- the buttons: a finger draws back, pushes the button in and comes to rest on it; what the button does (and its
+// sound, coop_watch.script) comes at the bottom of the push
+struct press
+{
+	int finger = -1; // 0 thumb, 1 index
+	float t = 0.f; // of press_time
+	bool done = true; // the button has worked
+	LPCSTR kind = "";
+	int value = 0;
+} g_press;
+const float press_back = 0.35f, press_bottom = 0.6f; // of press_time
+
+void press_work()
+{
+	if (g_press.done)
+		return;
+	g_press.done = true;
+	notify(g_press.kind, g_press.value);
+}
+
+void press_start(int finger, LPCSTR kind, int value)
+{
+	press_work(); // a quick second input: the first one still counts
+	g_press.finger = finger;
+	g_press.t = 0.f;
+	g_press.done = false;
+	g_press.kind = kind;
+	g_press.value = value;
+	if (g_wr < 1.f) // the hand is not there yet
+		press_work();
+}
+
+void press_step(float dt)
+{
+	if (g_press.finger < 0)
+		return;
+	g_press.t += dt / g_cfg.press_time;
+	if (g_press.t >= press_bottom)
+		press_work();
+	if (g_press.t >= 1.f)
+		g_press.finger = -1;
+}
+
+// how far the finger is from its button, outward (m)
+float press_offset(int finger)
+{
+	if (g_press.finger != finger)
+		return 0.f;
+	const float t = g_press.t;
+	if (t < press_back)
+		return g_cfg.press_lift * ease(t / press_back);
+	if (t < press_bottom)
+		return g_cfg.press_lift - (g_cfg.press_lift + g_cfg.press_depth) * ease((t - press_back) / (press_bottom - press_back));
+	return -g_cfg.press_depth * (1.f - ease((t - press_bottom) / (1.f - press_bottom)));
 }
 
 void set_mode(EMode m)
@@ -224,8 +300,16 @@ bool has_watch()
 void start_full()
 {
 	CInventory& inv = g_actor->inventory();
-	g_prev_slot = inv.GetActiveSlot();
-	if (g_prev_slot != NO_ACTIVE_SLOT)
+	if (g_restore_slot != NO_ACTIVE_SLOT)
+	{
+		// the last full mode's weapon is not back yet
+		g_prev_slot = g_restore_slot;
+		g_restore_slot = NO_ACTIVE_SLOT;
+		g_holstered = true;
+	}
+	else
+		g_prev_slot = inv.GetActiveSlot();
+	if (inv.GetActiveSlot() != NO_ACTIVE_SLOT)
 	{
 		inv.Activate(NO_ACTIVE_SLOT);
 		g_holstered = true;
@@ -241,7 +325,7 @@ void leave()
 		CInventory& inv = g_actor->inventory();
 		if (inv.GetActiveSlot() == NO_ACTIVE_SLOT && inv.GetNextActiveSlot() == NO_ACTIVE_SLOT &&
 			g_prev_slot != NO_ACTIVE_SLOT && inv.ItemFromSlot(g_prev_slot))
-			inv.Activate(g_prev_slot);
+			g_restore_slot = g_prev_slot; // update(): once the right hand is off the watch, it goes back with the weapon
 	}
 	g_holstered = false;
 	g_prev_slot = NO_ACTIVE_SLOT;
@@ -258,17 +342,11 @@ void put_device_back()
 		dev->ShowDevice(false);
 }
 
-float ease(float t)
-{
-	clamp(t, 0.f, 1.f);
-	return t * t * (3.f - 2.f * t);
-}
-
 // ---- IK on the arms ------------------------------------------------------------------------------------------------
-// Each arm: upperarm, forearm, twist and hand are blended (in their parent's frame) from what the animation made
-// toward the IK pose by the arm's weight. The forearm comes from the target (the watch for the left arm, the hand for
-// the right one); the elbow is the forearm's origin, the upper arm turns toward it and its root (the shoulder, off
-// screen) slides along to keep its length.
+// Each arm is one rigid chain: the forearm goes from the animation's place to the target in the model's space by the
+// arm's weight, the twist bone (the watch) and the hand hang on it with their places against the forearm blended by the
+// same weight, so the watch, the wrist and the hand arrive together. The elbow is the forearm's origin, the upper arm
+// turns toward it and its root (the shoulder, off screen) slides along to keep its length.
 struct arm;
 struct hook
 {
@@ -284,6 +362,7 @@ struct hook
 struct arm
 {
 	IKinematics* K = nullptr;
+	IKinematicsAnimated* animated = nullptr;
 	int side = 0; // 0 left, 1 right
 	u16 upper = BI_NONE, fore = BI_NONE, twist = BI_NONE, hand = BI_NONE;
 	Fmatrix L_fore, L_twist, L_hand; // bind locals (forearm in upperarm, twist and hand in forearm)
@@ -291,11 +370,15 @@ struct arm
 	hook hooks[4];
 	// this frame
 	float w = 0.f;
-	float hand_w = 1.f; // the hand's own share (the glance keeps the animation's hand against the forearm)
-	Fmatrix T_fore, T_twist, T_hand; // targets in the model's space
-	// what the animation made (before our changes), model space, from the last frame
-	Fmatrix U_anim, F_anim, Tw_local;
-	bool have_anim = false;
+	float wi = 0.f; // the worn pose's weight (left arm)
+	Fmatrix T_fore, L_wrist; // the targets: the forearm in the model's space, the hand against the forearm
+	Fvector eye, eye_up, eye_right; // the eye in the model's space
+	Fmatrix O; // the watch on the twist bone
+	// this pass over the bones
+	Fmatrix U_anim; // the animation's upper arm
+	Fmatrix F_anim; // its forearm
+	Fmatrix F_worn; // the forearm in the worn pose
+	Fmatrix twist_done; // the twist bone as we left it
 	Fmatrix O_auto; // left arm: the watch on the twist bone found from the bind pose
 	bool has_auto = false;
 };
@@ -325,21 +408,73 @@ void rotate_onto(Fmatrix& r, const Fvector& a, const Fvector& b)
 		axis_rotation(r, axis, -angle);
 }
 
-void blend_into(CBoneInstance* B, const Fmatrix& parent, const Fmatrix& target, float w)
+void lerp_frame(Fmatrix& out, const Fmatrix& a, const Fmatrix& b, float t)
 {
-	Fmatrix inv;
-	inv.invert(parent);
-	Fmatrix lb, lt;
-	lb.mul_43(inv, B->mTransform);
-	lt.mul_43(inv, target);
-	Fquaternion qb, qt, q;
-	quat_of(lb, qb);
-	quat_of(lt, qt);
-	q.slerp(qb, qt, w);
-	Fmatrix l;
-	l.rotation(q);
-	l.c.lerp(lb.c, lt.c, w);
-	B->mTransform.mul_43(parent, l);
+	Fquaternion qa, qb, q;
+	quat_of(a, qa);
+	quat_of(b, qb);
+	q.slerp(qa, qb, t);
+	out.rotation(q);
+	out.c.lerp(a.c, b.c, t);
+}
+
+// the part (0..1) of the turn r about the point c, applied to m
+void turn_about(Fmatrix& m, const Fmatrix& r, const Fvector& c)
+{
+	Fmatrix t = m, o;
+	t.c.sub(c);
+	o.mul_43(r, t);
+	o.c.add(c);
+	m = o;
+}
+
+// the forearm in the worn pose: swung about the hand's joint, which stays where the animation has it
+void worn_forearm(arm* A)
+{
+	A->F_worn = A->F_anim;
+	if (A->wi <= 0.f)
+		return;
+	Fvector hand;
+	A->F_anim.transform_tiny(hand, A->L_hand.c);
+	Fmatrix r;
+	axis_rotation(r, A->eye_up, g_cfg.idle_swing.x * A->wi);
+	turn_about(A->F_worn, r, hand);
+	axis_rotation(r, A->eye_right, g_cfg.idle_swing.y * A->wi);
+	turn_about(A->F_worn, r, hand);
+}
+
+// the twist bone (the watch on it) in the worn pose: rolled about the forearm so that the face looks at the eye
+void worn_twist(arm* A, Fmatrix& T)
+{
+	if (A->wi <= 0.f)
+		return;
+	Fvector hand, axis;
+	A->F_worn.transform_tiny(hand, A->L_hand.c);
+	axis.sub(hand, A->F_worn.c).normalize_safe();
+	Fmatrix W;
+	W.mul_43(T, A->O);
+	Fvector n = W.j, to;
+	to.sub(A->eye, W.c);
+	n.mad(axis, -n.dotproduct(axis));
+	to.mad(axis, -to.dotproduct(axis));
+	if (n.magnitude() < 1e-3f || to.magnitude() < 1e-3f)
+		return;
+	n.normalize();
+	to.normalize();
+	Fvector c;
+	c.crossproduct(n, to);
+	float angle = atan2f(c.dotproduct(axis), n.dotproduct(to));
+	// near half a turn the way round flips from frame to frame: no roll there
+	const float fade = clampr((PI - _abs(angle)) / deg2rad(60.f), 0.f, 1.f);
+	clamp(angle, -g_cfg.idle_roll, g_cfg.idle_roll);
+	angle *= fade;
+	Fmatrix r;
+	axis_rotation(r, axis, angle * A->wi);
+	Fvector t;
+	r.transform_dir(t, n);
+	if (_abs(angle) > EPS_L && t.dotproduct(to) < n.dotproduct(to)) // the other sign is the right one
+		axis_rotation(r, axis, -angle * A->wi);
+	turn_about(T, r, hand);
 }
 
 void _BCL arm_callback(CBoneInstance* B)
@@ -347,65 +482,75 @@ void _BCL arm_callback(CBoneInstance* B)
 	hook* H = static_cast<hook*>(B->callback_param());
 	arm* A = H->owner;
 	const bool real = (B == H->inst);
-	if (real)
+	const bool ours = real && (A->w > 0.f || A->wi > 0.f);
+	if (ours)
 	{
-		// the animation's own pose: the upper arm's parent is not ours, the others are parent(ours) * local(anim)
-		if (H->which == 0)
-			A->U_anim = B->mTransform;
-		else if (H->which == 1)
-		{
-			Fmatrix inv, loc;
-			inv.invert(A->K->LL_GetBoneInstance(A->upper).mTransform);
-			loc.mul_43(inv, B->mTransform);
-			A->F_anim.mul_43(A->U_anim, loc);
-		}
-		else if (H->which == 2)
-		{
-			Fmatrix inv;
-			inv.invert(A->K->LL_GetBoneInstance(A->fore).mTransform);
-			A->Tw_local.mul_43(inv, B->mTransform);
-			A->have_anim = true;
-		}
-	}
-	if (real && A->w > 0.f)
-	{
-		const u16 id = H->which == 0 ? A->upper : (H->which == 1 ? A->fore : (H->which == 2 ? A->twist : A->hand));
-		const Fmatrix& parent = A->K->LL_GetBoneInstance(A->K->LL_GetData(id).GetParentID()).mTransform;
 		switch (H->which)
 		{
 		case 0:
 		{
+			A->U_anim = B->mTransform;
+			if (A->w <= 0.f)
+				break;
 			// the upper arm toward the elbow, its root slid to keep the length
-			const Fvector elbow = A->T_fore.c;
-			Fvector from = B->mTransform.c;
-			Fvector cur_dir;
+			Fvector elbow;
+			A->U_anim.transform_tiny(elbow, A->L_fore.c);
+			elbow.lerp(elbow, A->T_fore.c, A->w);
+			const Fvector from = B->mTransform.c;
+			Fvector cur_dir, dir;
 			B->mTransform.transform_dir(cur_dir, A->L_fore.c);
 			cur_dir.normalize_safe();
-			Fvector dir;
 			dir.sub(elbow, from).normalize_safe();
 			Fmatrix r;
 			rotate_onto(r, cur_dir, dir);
-			Fmatrix T;
-			Fmatrix rot = B->mTransform;
-			rot.c.set(0.f, 0.f, 0.f);
-			T.mul_43(r, rot);
-			Fvector root;
-			root.mad(elbow, dir, -A->len_upper);
+			turn_about(B->mTransform, r, from);
 			Fvector slide;
-			slide.sub(root, from);
+			slide.mad(elbow, dir, -A->len_upper).sub(from);
 			const float d = slide.magnitude();
 			if (d > g_cfg.shoulder_slide && d > EPS)
 				slide.mul(g_cfg.shoulder_slide / d);
-			T.c.add(from, slide);
-			blend_into(B, parent, T, A->w);
+			B->mTransform.c.add(from, slide);
 			break;
 		}
-		case 1: blend_into(B, parent, A->T_fore, A->w); break;
-		case 2: blend_into(B, parent, A->T_twist, A->w); break;
-		case 3:
-			if (A->hand_w > 0.f)
-				blend_into(B, parent, A->T_hand, A->w * A->hand_w);
+		case 1:
+		{
+			// the animation's own forearm: its place against the upper arm is untouched by ours
+			Fmatrix inv, loc;
+			inv.invert(A->K->LL_GetBoneInstance(A->upper).mTransform);
+			loc.mul_43(inv, B->mTransform);
+			A->F_anim.mul_43(A->U_anim, loc);
+			worn_forearm(A);
+			lerp_frame(B->mTransform, A->F_worn, A->T_fore, A->w);
 			break;
+		}
+		case 2:
+		{
+			const Fmatrix& F = A->K->LL_GetBoneInstance(A->fore).mTransform;
+			Fmatrix inv, loc, T, l;
+			inv.invert(F);
+			loc.mul_43(inv, B->mTransform);
+			T.mul_43(A->F_worn, loc);
+			worn_twist(A, T);
+			inv.invert(A->F_worn);
+			loc.mul_43(inv, T);
+			lerp_frame(l, loc, A->L_twist, A->w);
+			B->mTransform.mul_43(F, l);
+			A->twist_done = B->mTransform;
+			break;
+		}
+		case 3:
+		{
+			const Fmatrix& F = A->K->LL_GetBoneInstance(A->fore).mTransform;
+			Fmatrix inv, loc, T, l;
+			inv.invert(F);
+			loc.mul_43(inv, B->mTransform);
+			T.mul_43(A->F_anim, loc); // where the animation holds the hand: the worn pose leaves it there
+			inv.invert(A->F_worn);
+			loc.mul_43(inv, T);
+			lerp_frame(l, loc, A->L_wrist, A->w);
+			B->mTransform.mul_43(F, l);
+			break;
+		}
 		}
 	}
 	if (H->prev)
@@ -415,12 +560,11 @@ void _BCL arm_callback(CBoneInstance* B)
 		B->set_callback(bctCustom, arm_callback, H, H->prev_overwrite);
 	}
 	// the hands rig's hand callback (before ours in the chain) rolls the twist bone after the hand: the watch sits on
-	// the twist bone, so it is put back where the IK wants it
-	if (real && A->w > 0.f && H->which == 3)
+	// the twist bone, so it is put back
+	if (ours && H->which == 3)
 	{
 		CBoneInstance& T = A->K->LL_GetBoneInstance(A->twist);
-		const Fmatrix& fore = A->K->LL_GetBoneInstance(A->fore).mTransform;
-		blend_into(&T, fore, A->T_twist, A->w);
+		T.mTransform = A->twist_done;
 		T.mRenderTransform.mul_43(T.mTransform, A->K->LL_GetData(A->twist).m2b_transform);
 	}
 }
@@ -433,6 +577,31 @@ Fmatrix bind_model(IKinematics* K, u16 bone)
 		m.mulA_43(K->LL_GetData(p).bind_transform);
 	return m;
 }
+
+// how high the sleeve (or the glove) comes under the screen: the triangles of the arm over the watch's place
+struct sleeve_enum : SEnumVerticesCallback
+{
+	Fmatrix to_watch;
+	Fvector p[3];
+	int n = 0;
+	float top = 0.f;
+	void operator()(const Fvector& v) override
+	{
+		to_watch.transform_tiny(p[n++], v);
+		if (n < 3)
+			return;
+		n = 0;
+		const int steps = 8;
+		for (int i = 0; i <= steps; ++i)
+			for (int j = 0; i + j <= steps; ++j)
+			{
+				const float a = float(i) / steps, b = float(j) / steps, c = 1.f - a - b;
+				const float x = p[0].x * a + p[1].x * b + p[2].x * c, z = p[0].z * a + p[1].z * b + p[2].z * c;
+				if (x * x + z * z < 0.02f * 0.02f)
+					top = _max(top, p[0].y * a + p[1].y * b + p[2].y * c);
+			}
+	}
+};
 
 // the watch's frame on the twist bone: on the line elbow (forearm) -> hand wrist_gap before the hand (the twist bone
 // may sit at the wrist itself), 3 o'clock toward the hand,
@@ -493,12 +662,19 @@ bool auto_offset(IKinematics* K, arm* A, Fmatrix& O)
 	W.j.set(n);
 	W.i.crossproduct(W.j, W.k);
 	W.c.mad(hd.c, axis, -_min(g_cfg.wrist_gap, len));
+	sleeve_enum E;
+	E.to_watch.invert(W);
+	const u16 arm_bones[3] = {A->fore, A->twist, A->hand};
+	for (int i = 0; i < 3; ++i)
+		K->EnumBoneVertices(E, arm_bones[i]);
+	const float lift = clampr(E.top + 0.0015f - g_cfg.screen_height, 0.f, g_cfg.sleeve_lift);
+	W.c.mad(n, lift);
 	Fmatrix inv;
 	inv.invert(tw);
 	O.mul_43(inv, W);
 	if (g_cfg.debug)
-		Msg("watch: forearm %.3f m, twist %.3f m from the hand, curl %.4f, on the twist %.3f %.3f %.3f", len,
-			tw.c.distance_to(hd.c), curl, O.c.x, O.c.y, O.c.z);
+		Msg("watch: forearm %.3f m, twist %.3f m from the hand, curl %.4f, sleeve %.1f mm, lifted %.1f mm", len,
+			tw.c.distance_to(hd.c), curl, E.top * 1000.f, lift * 1000.f);
 	return true;
 }
 
@@ -509,6 +685,7 @@ arm* make_arm(IKinematicsAnimated* model, int side)
 	string64 n;
 	arm* A = xr_new<arm>();
 	A->K = K;
+	A->animated = model;
 	A->side = side;
 	xr_sprintf(n, "%c_upperarm", c);
 	A->upper = K->LL_BoneID(n);
@@ -528,6 +705,11 @@ arm* make_arm(IKinematicsAnimated* model, int side)
 	bind_local(K, A->fore, A->L_fore);
 	bind_local(K, A->twist, A->L_twist);
 	bind_local(K, A->hand, A->L_hand);
+	A->U_anim.identity();
+	A->F_anim.identity();
+	A->F_worn.identity();
+	A->twist_done.identity();
+	A->L_wrist = A->L_hand;
 	A->len_upper = A->L_fore.c.magnitude();
 	if (side == 0)
 		A->has_auto = auto_offset(K, A, A->O_auto);
@@ -566,6 +748,40 @@ void free_arm(arm*& A)
 	xr_delete(A);
 }
 
+// The right hand in the watch's frame with the index finger's and the thumb's tips on the buttons: turned by rhand_rot
+// (all hands models share one skeleton), moved so that the middle of the tips of rhand_pose comes to the middle of the
+// buttons; the fingers then bend the rest of the way (gloves have other tips), and through the press.
+void hand_on_buttons(arm* A, float weight, Fmatrix& hand)
+{
+	hand = g_cfg.rhand_frame;
+	hud_hands_rig* R = hud_hands_find_rig(A->animated);
+	const int pose = hud_hands_find_pose(g_cfg.rpose.c_str());
+	Fvector tip[2];
+	if (!R || !R->pose_tip(1, 0, pose, tip[0]) || !R->pose_tip(1, 1, pose, tip[1]))
+	{
+		hand.c.set(0.12f, 0.024f, 0.06f); // another skeleton: near the watch
+		return;
+	}
+	Fvector mid;
+	mid.add(tip[0], tip[1]).mul(0.5f);
+	hand.transform_dir(mid);
+	hand.c.add(g_cfg.button[0], g_cfg.button[1]).mul(0.5f).sub(mid);
+	Fmatrix inv;
+	inv.invert(hand);
+	for (int f = 0; f < 2; ++f)
+	{
+		Fvector t = g_cfg.button[f], out;
+		out.set(t.x, 0.f, t.z).normalize_safe();
+		t.mad(out, press_offset(f));
+		inv.transform_tiny(t);
+		float miss = 0.f, swing = 0.f;
+		R->reach(1, f, pose, t, weight, miss, swing);
+		if (g_cfg.debug && Device.dwFrame % 200 == 0)
+			Msg("watch: %s to its button: miss %.2f mm, base turned %.1f deg, tips %.1f mm apart in the pose", f ? "index" : "thumb",
+				miss * 1000.f, swing * 180.f / PI, tip[0].distance_to(tip[1]) * 1000.f);
+	}
+}
+
 // the watch's frame on l_forearm_twist: the attachment's own offset without its scale
 Fmatrix watch_offset()
 {
@@ -585,87 +801,7 @@ Fmatrix watch_offset()
 	return g_cfg.watch_offset;
 }
 
-void lerp_frame(Fmatrix& out, const Fmatrix& a, const Fmatrix& b, float t)
-{
-	Fquaternion qa, qb, q;
-	quat_of(a, qa);
-	quat_of(b, qb);
-	q.slerp(qa, qb, t);
-	out.rotation(q);
-	out.c.lerp(a.c, b.c, t);
-}
 } // namespace
-
-// the glance: the watch where the animation has it, its face turned toward the eye (at most glance_turn), 12 o'clock
-// partly upright, lifted and pulled nearer; all in the left model's space
-void glance_target(arm* A, const Fmatrix& O, const Fmatrix& inv_attach, Fmatrix& out)
-{
-	Fmatrix W;
-	W.mul_43(A->F_anim, A->Tw_local);
-	W.mulB_43(O);
-	Fvector cam, lift, up;
-	inv_attach.transform_tiny(cam, Fvector().set(0.f, 0.f, 0.f));
-	inv_attach.transform_dir(lift, g_cfg.glance_lift);
-	inv_attach.transform_dir(up, Fvector().set(0.f, 1.f, 0.f));
-	Fvector p;
-	p.add(W.c, lift);
-	Fvector to;
-	to.sub(cam, p);
-	const float d = to.magnitude();
-	if (d < EPS)
-	{
-		out = W;
-		return;
-	}
-	to.div(d);
-	if (g_cfg.glance_pull > 0.f)
-		p.mad(to, _min(g_cfg.glance_pull, d * 0.5f));
-	Fmatrix rot = W;
-	rot.c.set(0.f, 0.f, 0.f);
-	rot.i.normalize_safe();
-	rot.j.normalize_safe();
-	rot.k.normalize_safe();
-	// the face toward the eye
-	{
-		Fmatrix r;
-		rotate_onto(r, rot.j, to);
-		const float angle = acosf(clampr(rot.j.dotproduct(to), -1.f, 1.f));
-		if (angle > g_cfg.glance_turn && angle > EPS)
-		{
-			Fquaternion qi, qr, q;
-			qi.identity();
-			quat_of(r, qr);
-			q.slerp(qi, qr, g_cfg.glance_turn / angle);
-			r.rotation(q);
-		}
-		Fmatrix t;
-		t.mul_43(r, rot);
-		rot = t;
-	}
-	// 12 o'clock (-x) toward the screen's up, round the face's normal
-	if (g_cfg.glance_upright > 0.f)
-	{
-		Fvector twelve, want;
-		twelve.invert(rot.i);
-		want.mad(up, rot.j, -up.dotproduct(rot.j));
-		if (want.magnitude() > 0.1f)
-		{
-			want.normalize();
-			Fmatrix r;
-			rotate_onto(r, twelve, want);
-			Fquaternion qi, qr, q;
-			qi.identity();
-			quat_of(r, qr);
-			q.slerp(qi, qr, clampr(g_cfg.glance_upright, 0.f, 1.f));
-			r.rotation(q);
-			Fmatrix t;
-			t.mul_43(r, rot);
-			rot = t;
-		}
-	}
-	out = rot;
-	out.c.set(p);
-}
 
 void on_hands_load(IKinematicsAnimated* model, IKinematicsAnimated* model_2)
 {
@@ -736,7 +872,25 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 
 	// ---- the weights
 	const bool left_free = !hud->attached_item(1);
-	const float w_target = (g_mode != eOff && left_free) ? 1.f : 0.f;
+	{
+		// the worn pose: any item in the hands but in the aim. The hand is where the item's motion has it, so drawing,
+		// reloading and sprinting go on under it; it is there from an item's first frame, not eased in after the draw
+		attachable_hud_item* i0 = hud->attached_item(0);
+		CHudItem* item = i0 ? i0->m_parent_hud_item : nullptr;
+		CWeapon* wpn = smart_cast<CWeapon*>(item);
+		const bool can = item && left_free && actor_ok() && has_watch();
+		const bool worn = can && !(wpn && wpn->IsZoomed());
+		static CHudItem* last = nullptr;
+		static bool last_can = false;
+		if (item != last || can != last_can)
+			g_wi = worn ? 1.f : 0.f; // other motions from this frame on: nothing to blend from
+		else
+			g_wi = worn ? _min(g_wi + dt / g_cfg.idle_time, 1.f) : _max(g_wi - dt / g_cfg.idle_time, 0.f);
+		last = item;
+		last_can = can;
+	}
+	// leaving the full mode, the right hand goes first: it is in the left one's way
+	const float w_target = ((g_mode != eOff || g_wr > 0.4f) && left_free) ? 1.f : 0.f;
 	const float in = g_mode == eFull ? g_cfg.full_in : g_cfg.glance_in;
 	const float out = g_full > 0.5f ? g_cfg.full_out : g_cfg.glance_out;
 	g_w = w_target > g_w ? _min(g_w + dt / in, w_target) : _max(g_w - dt / out, w_target);
@@ -751,6 +905,18 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 	const bool right_free = !hud->attached_item(0);
 	const float wr_target = (g_mode == eFull && right_free && left_free) ? 1.f : 0.f; // the buttons: full mode only
 	g_wr = wr_target > g_wr ? _min(g_wr + dt / g_cfg.full_in, wr_target) : _max(g_wr - dt / g_cfg.full_out, wr_target);
+
+	// the weapon back once the right hand has left the buttons
+	if (g_restore_slot != NO_ACTIVE_SLOT && g_mode == eOff && g_wr <= 0.f)
+	{
+		if (actor_ok())
+		{
+			CInventory& inv = g_actor->inventory();
+			if (inv.GetActiveSlot() == NO_ACTIVE_SLOT && inv.GetNextActiveSlot() == NO_ACTIVE_SLOT && inv.ItemFromSlot(g_restore_slot))
+				inv.Activate(g_restore_slot);
+		}
+		g_restore_slot = NO_ACTIVE_SLOT;
+	}
 
 	// nothing in the hands: they play "hand_idle_doun" (out of sight); the watch needs them up
 	if (right_free && left_free)
@@ -780,6 +946,7 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 	else
 		g_empty_motion = false; // an item plays its own motions
 
+	press_step(dt);
 	const float w = ease(g_w);
 	const float wr = ease(g_wr);
 
@@ -794,84 +961,63 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 	}
 
 	// ---- the arms' targets
-	Fmatrix O = watch_offset(), O_inv;
-	O_inv.invert(O);
 	// the left model's space from the eye's frame (the camera; trans_2 carries the weapon's own offsets, aim and sway)
-	Fmatrix inv_attach;
-	{
-		Fmatrix model2, inv_model2;
-		model2.mul_43(trans_2, attach_offset_2);
-		inv_model2.invert(model2);
-		inv_attach.mul_43(inv_model2, cam);
-	}
-	Fmatrix watch_model; // the watch in the left model's space
-	{
-		Fmatrix full_m, glance_m;
-		full_m.mul_43(inv_attach, g_cfg.full_frame);
-		Fmatrix fixed_m;
-		fixed_m.mul_43(inv_attach, g_cfg.glance_frame);
-		// empty hands: the idle motion holds them out of sight, so the fixed place and a straight hand
-		if (g_cfg.glance_turn_mode && g_arms[0] && g_arms[0]->have_anim && !(right_free && left_free))
-		{
-			glance_target(g_arms[0], O, inv_attach, glance_m);
-			// the animation's watch out of sight below: toward the fixed glance place
-			Fmatrix W;
-			W.mul_43(g_arms[0]->F_anim, g_arms[0]->Tw_local);
-			W.mulB_43(O);
-			Fvector p;
-			Fmatrix to_eye;
-			to_eye.invert(inv_attach);
-			to_eye.transform_tiny(p, W.c);
-			const float low = p.z > 0.01f ? p.y / p.z : -10.f;
-			const float t = clampr((g_cfg.glance_low - low) / g_cfg.glance_low_span, 0.f, 1.f);
-			if (t > 0.f)
-			{
-				Fmatrix m = glance_m;
-				lerp_frame(glance_m, m, fixed_m, t);
-			}
-		}
-		else
-			glance_m = fixed_m;
-		lerp_frame(watch_model, glance_m, full_m, ease(g_full));
-	}
-	Fmatrix watch_hud; // the watch in the left model's trans_2 frame
-	watch_hud.mul_43(attach_offset_2, watch_model);
+	Fmatrix model_l, inv_l;
+	model_l.mul_43(trans_2, attach_offset_2);
+	inv_l.invert(model_l);
 	if (arm* A = g_arms[0])
 	{
+		Fmatrix eye;
+		eye.mul_43(inv_l, cam);
 		A->w = w;
-		A->hand_w = g_cfg.glance_turn_mode && !(right_free && left_free) ? ease(g_full) : 1.f;
+		A->wi = ease(g_wi);
+		A->O = watch_offset();
+		A->eye = eye.c;
+		A->eye_up = eye.j;
+		A->eye_right = eye.i;
 		if (w > 0.f)
 		{
-			A->T_twist.mul_43(watch_model, O_inv);
-			Fmatrix inv_twist; // the animation's twist against the forearm (its roll), else the bind pose's
-			inv_twist.invert(A->have_anim ? A->Tw_local : A->L_twist);
-			A->T_fore.mul_43(A->T_twist, inv_twist);
+			Fmatrix watch, on_fore, inv;
+			watch.mul_43(eye, g_cfg.glance_frame);
+			on_fore.mul_43(A->L_twist, A->O);
+			inv.invert(on_fore);
+			A->T_fore.mul_43(watch, inv);
 			Fmatrix wrist;
 			wrist.setHPB(g_cfg.lwrist.x, g_cfg.lwrist.y, g_cfg.lwrist.z);
-			Fmatrix L;
-			L.mul_43(A->L_hand, wrist);
-			A->T_hand.mul_43(A->T_fore, L);
+			A->L_wrist.mul_43(A->L_hand, wrist);
+			if (wr > 0.f && g_cfg.full_bend != 0.f)
+			{
+				// about the watch's 12 - 6 o'clock line at the hand's joint, the palm away from the eye: only the hand
+				Fmatrix r;
+				Fvector to;
+				axis_rotation(r, Fvector(on_fore.i).normalize_safe(), g_cfg.full_bend * wr);
+				r.transform_dir(to, on_fore.k);
+				if (to.dotproduct(on_fore.j) > 0.f)
+					axis_rotation(r, Fvector(on_fore.i).normalize_safe(), -g_cfg.full_bend * wr);
+				turn_about(A->L_wrist, r, A->L_wrist.c);
+			}
 		}
 	}
 	if (arm* A = g_arms[1])
 	{
 		A->w = wr;
+		if (hud_hands_rig* R = hud_hands_find_rig(hud->m_model))
+			R->reach_off(1);
 		if (wr > 0.f)
 		{
-			// the hand in the right model's space: trans * attach_offset is that model's frame
-			Fmatrix rh_hud, world, model_inv, M;
-			rh_hud.mul_43(watch_hud, g_cfg.rhand_frame);
-			world.mul_43(trans_2, rh_hud);
-			M.mul_43(trans, attach_offset);
-			model_inv.invert(M);
-			A->T_hand.mul_43(model_inv, world);
-			Fmatrix wrist;
+			// the hand in the watch's frame, in the right model's space
+			Fmatrix model_r, inv_r, eye, watch, hand, wrist, inv;
+			model_r.mul_43(trans, attach_offset);
+			inv_r.invert(model_r);
+			eye.mul_43(inv_r, cam);
+			watch.mul_43(eye, g_cfg.glance_frame);
+			Fmatrix on_watch;
+			hand_on_buttons(A, wr, on_watch);
+			hand.mul_43(watch, on_watch);
 			wrist.setHPB(g_cfg.rwrist.x, g_cfg.rwrist.y, g_cfg.rwrist.z);
-			Fmatrix L, L_inv;
-			L.mul_43(A->L_hand, wrist);
-			L_inv.invert(L);
-			A->T_fore.mul_43(A->T_hand, L_inv);
-			A->T_twist.mul_43(A->T_fore, A->L_twist);
+			A->L_wrist.mul_43(A->L_hand, wrist);
+			inv.invert(A->L_wrist);
+			A->T_fore.mul_43(hand, inv);
 		}
 	}
 
@@ -929,7 +1075,7 @@ bool on_key(int cmd, bool press)
 	case kWPN_FIRE:
 		if (g_mode == eFull)
 		{
-			notify("click", 1);
+			press_start(1, "click", 1);
 			return true;
 		}
 		return false;
@@ -950,8 +1096,78 @@ bool on_wheel(int direction)
 {
 	if (!g_cfg.loaded || g_mode != eFull)
 		return false;
-	notify("wheel", direction > 0 ? 1 : -1);
+	// up: the index finger on the upper button, down: the thumb on the lower one
+	press_start(direction > 0 ? 1 : 0, "wheel", direction > 0 ? 1 : -1);
 	return true;
+}
+
+void trace(player_hud* hud, const Fmatrix& cam)
+{
+	arm* A = g_arms[0];
+	static float last_w = 0.f, last_full = 0.f, last_wr = 0.f;
+	static u32 until = 0;
+	static int last_state = -1;
+	attachable_hud_item* i0 = hud->attached_item(0);
+	const int state = i0 ? int(i0->m_parent_hud_item->GetState()) : -1; // the item's state, -1: nothing in the hands
+	if (!g_cfg.debug || !A)
+		return;
+	if (last_w != g_w || last_full != g_full || last_wr != g_wr || g_press.finger >= 0 || last_state != state)
+		until = Device.dwTimeGlobal + 400;
+	last_w = g_w;
+	last_full = g_full;
+	last_wr = g_wr;
+	last_state = state;
+	if (Device.dwTimeGlobal > until)
+		return;
+	Fmatrix eye, M, W, H, rel, inv;
+	inv.invert(cam);
+	eye.mul_43(inv, hud->m_transform_2);
+	W.mul_43(A->K->LL_GetTransform(A->twist), watch_offset());
+	H = A->K->LL_GetTransform(A->hand);
+	inv.invert(W);
+	rel.mul_43(inv, H); // the hand in the watch's frame
+	Fquaternion q;
+	quat_of(rel, q);
+	static Fquaternion q0;
+	static bool first = true;
+	if (first || g_w <= 0.f)
+		q0 = q;
+	first = false;
+	const float dot = _abs(q.x * q0.x + q.y * q0.y + q.z * q0.z + q.w * q0.w);
+	// a middle joint of a finger against the hand: the fingers' own pose
+	float flex = 0.f;
+	const u16 f1 = A->K->LL_BoneID("bip01_l_finger21");
+	if (f1 != BI_NONE)
+	{
+		Fmatrix i2, r2;
+		i2.invert(H);
+		r2.mul_43(i2, A->K->LL_GetTransform(f1));
+		flex = acosf(clampr(r2._11, -1.f, 1.f)) * 180.f / PI;
+	}
+	// the fingertips against their buttons, mm, as the bones are now
+	float gap[2] = {-1.f, -1.f};
+	if (hud_hands_rig* R = hud_hands_find_rig(hud->m_model))
+	{
+		Fmatrix w_world, to_watch;
+		w_world.mul_43(hud->m_transform_2, W);
+		inv.invert(w_world);
+		to_watch.mul_43(inv, hud->m_transform);
+		for (int f = 0; f < 2; ++f)
+		{
+			Fvector t;
+			if (!R->tip_now(1, f, t))
+				continue;
+			to_watch.transform_tiny(t);
+			gap[f] = t.distance_to(g_cfg.button[f]) * 1000.f;
+		}
+	}
+	Fvector w, h;
+	eye.transform_tiny(w, W.c);
+	eye.transform_tiny(h, H.c);
+	Msg("watch_trace %u mode=%d w=%.3f full=%.3f wr=%.3f state=%d watch=%.4f,%.4f,%.4f hand=%.4f,%.4f,%.4f rel=%.4f,%.4f,%.4f turn=%.2f finger=%.2f wi=%.2f thumb=%.2f index=%.2f press=%d:%.2f",
+		Device.dwTimeGlobal, int(g_mode), g_w, g_full, g_wr, state, w.x, w.y, w.z, h.x, h.y, h.z,
+		rel.c.x, rel.c.y, rel.c.z, 2.f * acosf(clampr(dot, 0.f, 1.f)) * 180.f / PI, flex,
+		g_wi, gap[0], gap[1], g_press.finger, g_press.t);
 }
 
 float dispersion_factor()
@@ -1076,8 +1292,17 @@ class CCC_WatchMode : public IConsole_Command
 {
 public:
 	CCC_WatchMode(LPCSTR N) : IConsole_Command(N) {}
-	// watch_mode 0|1|2: off, glance, full (tests without the key)
-	virtual void Execute(LPCSTR args) { script_set_mode(atoi(args)); }
+	// watch_mode 0|1|2: off, glance, full (tests without the key); 3|4|5: the full mode's click, wheel up, wheel down
+	virtual void Execute(LPCSTR args)
+	{
+		const int m = atoi(args);
+		if (m == 3)
+			on_key(kWPN_FIRE, true);
+		else if (m == 4 || m == 5)
+			on_wheel(m == 4 ? 1 : -1);
+		else
+			script_set_mode(m);
+	}
 };
 void register_console_commands()
 {
