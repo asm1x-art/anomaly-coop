@@ -11,11 +11,12 @@ local MARK = hud_watch and "minimap_off_for_watch" or "minimap_on_by_default"
 local OPTION = "video/hud/show_minimap"
 
 -- the option put on the HUD, as ui_options.func_hud_minimap does (that one, called outside the options window, reads the
--- stored value as the string "false" and never hides the map)
-local function apply()
+-- stored value as the string "false" and never hides the map). In a suit the watch is not worn on it is on whatever the
+-- option says (coop_watch.apply_hud calls this again and again)
+function apply()
 	local hud = level.present() and ActorMenu.get_maingame()
 	if hud and hud.UIZoneMap then
-		hud.UIZoneMap.disabled = not ui_options.get(OPTION)
+		hud.UIZoneMap.disabled = not (ui_options.get(OPTION) or hud_watch and hud_watch.hidden())
 		hud.UIMotionIcon:Show(not hud.UIZoneMap.disabled)
 	end
 end

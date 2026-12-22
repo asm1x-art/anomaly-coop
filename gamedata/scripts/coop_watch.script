@@ -5,7 +5,8 @@
 --    screen; the mouse wheel and the left button of the full mode come here (on_input);
 --  - the face's layers: which are on is each player's own (axr_options.ltx, the PDA's Watch tab: ui_pda_coop_watch);
 --  - the classic HUD's parts each have a switch in the options' Co-op tab (modxml_coop_options.script), all off by
---    default: the watch shows what they did.
+--    default: the watch shows what they did. In a suit the watch is not worn on (hide_mask) the classic HUD is all on
+--    by itself, minimap included; the player's switches are not touched and count again without the suit.
 
 local INI = ini_file("coop_watch.ltx")
 local OPT = "coop_watch" -- axr_options.ltx section of the player's own settings
@@ -201,7 +202,7 @@ end
 -- the classic HUD's switches (options, Co-op tab: coop/hud/*), all off by default
 
 local function hud_opt(name)
-	return ui_options.get("coop/hud/" .. name) == true
+	return hud_watch.hidden() or ui_options.get("coop/hud/" .. name) == true
 end
 
 function apply_hud()
@@ -230,6 +231,7 @@ function apply_hud()
 			actor_status.deactivate_hud()
 		end
 	end
+	coop_minimap.apply()
 end
 
 -------------------------------------------------------------------------------
@@ -263,19 +265,10 @@ function on_game_start()
 	if not hud_watch then
 		return -- not this engine
 	end
-	-- the stamina/health bars' own autohide would show them again: ours decide
+	-- the stamina/health bars' own autohide would show and hide them against ours (apply_hud)
 	if actor_effects then
-		local hp, pw = actor_effects.Update_HealthHUD, actor_effects.Update_StaminaHUD
-		actor_effects.Update_HealthHUD = function(...)
-			if hud_opt("health") and hp then
-				return hp(...)
-			end
-		end
-		actor_effects.Update_StaminaHUD = function(...)
-			if hud_opt("stamina") and pw then
-				return pw(...)
-			end
-		end
+		actor_effects.Update_HealthHUD = function() end
+		actor_effects.Update_StaminaHUD = function() end
 	end
 	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
 	RegisterScriptCallback("actor_on_update", actor_on_update)
