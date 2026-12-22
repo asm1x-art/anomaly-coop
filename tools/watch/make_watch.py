@@ -37,6 +37,13 @@ SCREEN_R = 0.0186  # the edge just inside the bezel's inner wall, no gap at its 
 SCREEN_Y = 0.0308  # just above the glass left in the body (30.6), below the crest (31.3)
 WALL_R = 0.0190  # the inner wall up to here: painted with the source's face
 GLASS = (12, 15, 18)
+# the strap's inner line as modelled, mm (x, y): the pin at 6 o'clock, round the arm, the pin at 12 o'clock. A bone in each
+# point: the engine puts them round the sleeve (player_hud_watch.cpp fit_strap)
+STRAP = np.array([
+    (22.3, 20.1), (25.8, 15.8), (28.5, 11.1), (30.1, 5.9), (30.4, 0.5), (29.4, -4.9), (27.4, -10.0), (24.5, -14.6),
+    (20.8, -18.6), (16.4, -21.8), (11.5, -24.2), (6.3, -25.8), (1.1, -24.2), (-4.1, -22.8), (-9.2, -21.6), (-14.5, -20.4),
+    (-18.5, -17.0), (-23.5, -14.7), (-26.9, -10.6), (-29.0, -5.6), (-29.9, -0.2), (-29.4, 5.3), (-27.7, 10.4),
+    (-25.0, 15.2), (-21.6, 19.4)]) / 1000
 
 d = np.load(os.path.join(a.assets, "watch_mesh.npz"))
 body = [d["body_" + k] for k in ("P", "N", "UV", "I")]
@@ -131,10 +138,72 @@ for png, dds, fmt in (("coop_watch.png", "coop_watch.dds", "BC1_UNORM"),
 with open(os.path.join(tex_out, "coop_watch.ltx"), "w", newline="\r\n") as f:
     f.write("; the bump pair coop_watch_bump / _bump# (tools\\watch\\make_watch.py)\n[texture]\nbump_mode = use\n")
 
+# the strap apart from the case: the body's pieces (not joined to each other) no wider than it
+weld = {}
+wid = np.array([weld.setdefault(tuple(np.round(p * 2e4).astype(int)), len(weld)) for p in body[0]])
+part = np.arange(len(weld))
+
+
+def head(i):
+    while part[i] != i:
+        part[i] = part[part[i]]
+        i = part[i]
+    return i
+
+
+for tri in wid[body[3]]:
+    part[head(tri[1])] = part[head(tri[2])] = head(tri[0])
+piece = np.array([head(w) for w in wid[body[3][:, 0]]])
+strap = np.zeros(len(piece), bool)
+for k in np.unique(piece):
+    v = body[0][body[3][piece == k]].reshape(-1, 3)
+    low = np.abs(v[:, 2]).max() < 0.0136 and v[:, 1].min() < 0.0183
+    lug = np.abs(v[:, 2]).max() < 0.013 and abs(v[:, 0].mean()) > 0.023 and v[:, 1].mean() < 0.024
+    strap[piece == k] = low or lug
+
+
+def cut(tris):
+    used, i = np.unique(tris, return_inverse=True)
+    return [body[0][used], body[1][used], body[2][used], i.reshape(-1, 3).astype(tris.dtype)]
+
+
+case, band = cut(body[3][~strap]), cut(body[3][strap])
+# each vertex between the two bones it is nearest to
+seg = np.diff(STRAP, axis=0)
+rel = band[0][:, None, :2] - STRAP[None, :-1]
+u = np.clip((rel * seg).sum(2) / (seg ** 2).sum(1), 0, 1)
+near = np.linalg.norm(rel - u[..., None] * seg, axis=2).argmin(1)
+skin = (near + 1, near + 2, u[np.arange(len(near)), near])  # 0 is the root (the case)
+line = STRAP.copy()
+for _ in range(2):
+    line[1:-1] = (line[:-2] + 2 * line[1:-1] + line[2:]) / 4
+turn = np.gradient(line, axis=0)
+bones = [("strap_%02d" % i, (*STRAP[i], 0.0), float(np.arctan2(turn[i, 1], turn[i, 0]))) for i in range(len(STRAP))]
+
+# the strap's pieces only touch each other: bent and stretched they open into hairlines. A band inside the strap shows
+# there instead of the sleeve, painted with a plain dark spot of the strap
+size_px = col.shape[0]
+at = np.clip((band[2] * size_px).astype(int), 4, size_px - 5)
+spots = np.array([col[v - 4:v + 5, u - 4:u + 5].reshape(-1, 3) @ [0.299, 0.587, 0.114] for u, v in at])
+dark = band[2][np.argmin(spots.std(1) + np.abs(spots.mean(1) - np.percentile(spots.mean(1), 25)))]
+turn_n = turn / np.linalg.norm(turn, axis=1, keepdims=True)
+out = np.stack([-turn_n[:, 1], turn_n[:, 0]], 1)
+LINING, LINING_W = 0.0012, 0.0096  # m: off the inner line, half its width
+n = len(STRAP)
+side = np.repeat([-LINING_W, LINING_W], n)
+lp = np.column_stack([np.tile(STRAP + out * LINING, (2, 1)), side])
+ln = np.column_stack([np.tile(out, (2, 1)), np.zeros(2 * n)])
+i = np.arange(n - 1)
+li = np.concatenate([np.stack([i, i + 1, i + n], 1), np.stack([i + 1, i + n + 1, i + n], 1)])
+band = [np.concatenate([a, b.astype(a.dtype)]) for a, b in zip(band, (lp, ln, np.tile(dark, (2 * n, 1)), li + len(band[0])))]
+own = np.tile(np.minimum(np.arange(n), n - 2), 2)
+skin = tuple(np.concatenate([a, b]) for a, b in zip(skin, (own + 1, own + 2, np.tile((np.arange(n) == n - 1).astype(float), 2))))
+
 mesh_out = os.path.join(ROOT, "gamedata", "meshes", "dynamics", "coop")
 os.makedirs(mesh_out, exist_ok=True)
 lo, hi = body[0].min(0), body[0].max(0)
 size = ogf.write(os.path.join(mesh_out, "coop_watch.ogf"),
-                 [("coop\\coop_watch", *body, "models\\model"), ("coop\\coop_watch", *screen, "watch_screen")],
-                 [((lo + hi) / 2, (hi - lo) / 2, 0.1)], "coop wrist watch", "objects\\large_metal_trash")
-print("coop_watch.ogf %d bytes, body %d tris, screen %d tris, size %s m" % (size, len(body[3]), len(screen[3]), hi - lo))
+                 [("coop\\coop_watch", *case, "models\\model"), ("coop\\coop_watch", *screen, "watch_screen"),
+                  ("coop\\coop_watch", *band, "models\\model", skin)],
+                 [((lo + hi) / 2, (hi - lo) / 2, 0.1)], "coop wrist watch", "objects\\large_metal_trash", bones)
+print("coop_watch.ogf %d bytes, case %d tris, strap %d, screen %d, size %s m" % (size, len(case[3]), len(band[3]), len(screen[3]), hi - lo))

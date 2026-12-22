@@ -27,10 +27,14 @@ face_side         = palm
 palm_flip         = false
 wrist_gap         = 0.035  ; m from the hand's joint toward the elbow
 face_roll         = 0
-; a thick sleeve would cover the screen (its glass is screen_height over the forearm's axis): the watch then sits higher,
-; by up to sleeve_lift (m)
-screen_height     = 0.0308
-sleeve_lift       = 0.015
+; the case lies on the sleeve: its back is case_back over the watch's axis (as modelled), a thicker arm lifts the watch until
+; no more than case_sink of the back is pressed into the sleeve, by at most sleeve_lift (m). The strap goes round the
+; sleeve strap_gap off it: its length comes from the sleeve's thickness, measured on each hands model
+; ([coop_watch_hands_<hands section>] lift, strap_gap set them by hand)
+case_back         = 0.0185
+case_sink         = 0.0015
+sleeve_lift       = 0.030
+strap_gap         = 0.0008
 
 ; worn: a weapon in the hands and the watch down. The hand stays on the weapon as its animation has it; the forearm
 ; swings about the hand's joint by idle_swing (deg round the eye's up and right axes) and the watch rolls about the
@@ -93,6 +97,12 @@ bone              = l_forearm_twist
 scale             = 1.0
 model             = dynamics\coop\coop_watch
 hide_mask         = *_exo, *_exo_nosorog, actor_hud_cs_proto, actor_hud_duty_proto, actor_hud_ecolog_proto, actor_hud_freedom_proto, actor_hud_isg_proto, actor_hud_merc_proto, actor_hud_military_proto, actor_hud_monolith_proto
+
+; the ghillie suit's sleeve is loose tufts far around the arm: the strap goes into them (strap_gap below 0), or it would
+; be a wide hoop in the air
+[coop_watch_hands_actor_hud_ghillie]
+lift              = 0.025
+strap_gap         = -0.022
 
 ; the face's layers; true: shown by default (their order: [coop_watch_face] layers; each player sets them in the
 ; PDA's Watch tab)

@@ -66,7 +66,10 @@ struct config
 	bool palm_flip = false;
 	float wrist_gap = 0.045f;
 	float face_roll = 0.f; // radians
-	float screen_height = 0.f, sleeve_lift = 0.f; // the glass over the forearm's axis; how far a thick sleeve may lift it
+	float case_back = 0.f, case_sink = 0.f, sleeve_lift = 0.f; // the case's back over the watch's axis; how deep it may
+	// press into the sleeve; how far the sleeve may lift the watch
+	float strap_gap = 0.f; // the strap's inner side over the sleeve
+	xr_map<shared_str, Fvector2> hands; // [coop_watch_hands_<section>] lift, strap_gap (-1: none given)
 	// worn (a weapon in the hands, the watch down): the hand stays on the weapon as the animation has it, the forearm
 	// swings about the hand's joint by idle_swing (round the eye's up and right axes, radians) and the watch rolls about
 	// the forearm toward the eye by at most idle_roll
@@ -142,10 +145,10 @@ void load_config()
 		return;
 	c.item = read_str(ini, S, "item", "coop_smartwatch");
 	c.attachment = read_str(ini, S, "attachment", "coop_watch");
+	c.hide_mask = read_str(ini, "coop_watch_attach", "hide_mask", "");
 	c.tap_time = read_float(ini, S, "tap_time", 0.25f);
 	c.glance_time = read_float(ini, S, "glance_time", 3.f);
 	c.glance_in = _max(read_float(ini, S, "glance_in_time", 0.25f), 0.01f);
-	c.hide_mask = read_str(ini, "coop_watch_attach", "hide_mask", "");
 	c.glance_out = _max(read_float(ini, S, "glance_out_time", 0.25f), 0.01f);
 	c.full_in = _max(read_float(ini, S, "full_in_time", 0.35f), 0.01f);
 	c.full_out = _max(read_float(ini, S, "full_out_time", 0.3f), 0.01f);
@@ -180,7 +183,16 @@ void load_config()
 	c.face_palm = xr_strcmp(read_str(ini, S, "face_side", "palm"), "back") != 0;
 	c.palm_flip = !!READ_IF_EXISTS((&ini), r_bool, S, "palm_flip", false);
 	c.wrist_gap = read_float(ini, S, "wrist_gap", 0.045f);
-	c.screen_height = read_float(ini, S, "screen_height", 0.0308f);
+	c.case_back = read_float(ini, S, "case_back", 0.0185f);
+	c.case_sink = read_float(ini, S, "case_sink", 0.0015f);
+	c.strap_gap = read_float(ini, S, "strap_gap", 0.0008f);
+	for (const CInifile::Sect& s : ini.sections())
+	{
+		LPCSTR name = s.Name.c_str();
+		LPCSTR pref = "coop_watch_hands_";
+		if (0 == strncmp(name, pref, xr_strlen(pref)))
+			c.hands[name + xr_strlen(pref)] = Fvector2().set(read_float(ini, name, "lift", -1.f), read_float(ini, name, "strap_gap", -1.f));
+	}
 	c.sleeve_lift = read_float(ini, S, "sleeve_lift", 0.f);
 	c.face_roll = deg2rad(read_float(ini, S, "face_roll", 0.f));
 	r = read_vec(ini, S, "idle_swing", "0, 0, 0");
@@ -206,6 +218,8 @@ u16 g_prev_slot = NO_ACTIVE_SLOT; // the slot to take back after the full mode
 bool g_holstered = false; // the full mode put the weapon away
 u16 g_restore_slot = NO_ACTIVE_SLOT; // the weapon to take back once the right hand has left the buttons
 float g_wi = 0.f; // the worn pose's weight
+shared_str g_hands; // the hands' section (the outfit's player_hud_section)
+bool g_hidden = false; // these hands are in hide_mask: no watch on them, its key does nothing
 xr_object_id g_device = OBJECT_ID_NONE; // the device (detector) the watch took out of the left hand
 
 void notify(LPCSTR kind, int value)
@@ -218,8 +232,6 @@ void notify(LPCSTR kind, int value)
 }
 
 float ease(float t)
-shared_str g_hands; // the hands' section (the outfit's player_hud_section)
-bool g_hidden = false; // these hands are in hide_mask: no watch on them, its key does nothing
 {
 	clamp(t, 0.f, 1.f);
 	return t * t * (3.f - 2.f * t);
@@ -296,6 +308,15 @@ bool actor_ok()
 	return g_actor && g_actor->g_Alive() && !g_actor->Holder() && g_player_hud;
 }
 
+void find_hidden()
+{
+	g_hidden = false;
+	string256 mask;
+	const int n = g_hands.size() && g_cfg.hide_mask.size() ? _GetItemCount(g_cfg.hide_mask.c_str()) : 0;
+	for (int i = 0; i < n && !g_hidden; ++i)
+		g_hidden = PatternMatch(g_hands.c_str(), _Trim(_GetItem(g_cfg.hide_mask.c_str(), i, mask)));
+}
+
 bool has_watch()
 {
 	return g_cfg.loaded && !g_hidden && g_actor && (!g_cfg.item.size() || g_actor->inventory().GetItemFromInventory(g_cfg.item.c_str()));
@@ -308,15 +329,6 @@ void start_full()
 	{
 		// the last full mode's weapon is not back yet
 		g_prev_slot = g_restore_slot;
-void find_hidden()
-{
-	g_hidden = false;
-	string256 mask;
-	const int n = g_hands.size() && g_cfg.hide_mask.size() ? _GetItemCount(g_cfg.hide_mask.c_str()) : 0;
-	for (int i = 0; i < n && !g_hidden; ++i)
-		g_hidden = PatternMatch(g_hands.c_str(), _Trim(_GetItem(g_cfg.hide_mask.c_str(), i, mask)));
-}
-
 		g_restore_slot = NO_ACTIVE_SLOT;
 		g_holstered = true;
 	}
@@ -591,27 +603,37 @@ Fmatrix bind_model(IKinematics* K, u16 bone)
 	return m;
 }
 
-// how high the sleeve (or the glove) comes under the screen: the triangles of the arm over the watch's place
+// this hands section's own lift and strap_gap (coop_watch.ltx), -1: none
+Fvector2 hands_values()
+{
+	const auto it = g_cfg.hands.find(g_hands);
+	return it == g_cfg.hands.end() ? Fvector2().set(-1.f, -1.f) : it->second;
+}
+
+// how far the sleeve (or the glove) reaches over the case's back: the triangles of the arm over the watch's place. The
+// back is flat to 18 mm from its middle, its edge rounded up
 struct sleeve_enum : SEnumVerticesCallback
 {
 	Fmatrix to_watch;
 	Fvector p[3];
 	int n = 0;
-	float top = 0.f;
+	float top = -1.f;
 	void operator()(const Fvector& v) override
 	{
 		to_watch.transform_tiny(p[n++], v);
 		if (n < 3)
 			return;
 		n = 0;
-		const int steps = 8;
+		const float side = _max(p[0].distance_to(p[1]), _max(p[1].distance_to(p[2]), p[2].distance_to(p[0])));
+		const int steps = clampr(iCeil(side / 0.0015f), 1, 24);
 		for (int i = 0; i <= steps; ++i)
 			for (int j = 0; i + j <= steps; ++j)
 			{
 				const float a = float(i) / steps, b = float(j) / steps, c = 1.f - a - b;
 				const float x = p[0].x * a + p[1].x * b + p[2].x * c, z = p[0].z * a + p[1].z * b + p[2].z * c;
-				if (x * x + z * z < 0.02f * 0.02f)
-					top = _max(top, p[0].y * a + p[1].y * b + p[2].y * c);
+				const float r = _sqrt(x * x + z * z);
+				if (r < 0.0225f)
+					top = _max(top, p[0].y * a + p[1].y * b + p[2].y * c - _max(r - 0.018f, 0.f) * 0.55f);
 			}
 	}
 };
@@ -680,7 +702,8 @@ bool auto_offset(IKinematics* K, arm* A, Fmatrix& O)
 	const u16 arm_bones[3] = {A->fore, A->twist, A->hand};
 	for (int i = 0; i < 3; ++i)
 		K->EnumBoneVertices(E, arm_bones[i]);
-	const float lift = clampr(E.top + 0.0015f - g_cfg.screen_height, 0.f, g_cfg.sleeve_lift);
+	const float own = hands_values().x;
+	const float lift = own > -1.f ? own : clampr(E.top - g_cfg.case_back - g_cfg.case_sink, 0.f, g_cfg.sleeve_lift);
 	W.c.mad(n, lift);
 	Fmatrix inv;
 	inv.invert(tw);
@@ -689,6 +712,171 @@ bool auto_offset(IKinematics* K, arm* A, Fmatrix& O)
 		Msg("watch: forearm %.3f m, twist %.3f m from the hand, curl %.4f, sleeve %.1f mm, lifted %.1f mm", len,
 			tw.c.distance_to(hd.c), curl, E.top * 1000.f, lift * 1000.f);
 	return true;
+}
+
+// ---- the strap: a chain of bones strap_00.. in the watch's model (tools\\watch\\make_watch.py), from the pin at 6 o'clock
+// round the arm to the one at 12, each in the frame of the strap's inner line there (i along it, j out of the arm). They
+// are put along the shortest line round the sleeve between the pins, so the strap's length comes from the sleeve's
+// thickness; its cross-section, the case, the screen and the buttons keep their size
+const int strap_max = 40;
+Fmatrix g_strap[strap_max];
+
+void _BCL strap_callback(CBoneInstance* B) { B->mTransform = *static_cast<const Fmatrix*>(B->callback_param()); }
+
+// the arm's outline (x, y) in two slices across the strap: the elbow's side and the hand's
+struct outline_enum : SEnumVerticesCallback
+{
+	Fmatrix to_watch;
+	Fvector p[3];
+	int n = 0;
+	xr_vector<Fvector2> out[2];
+	void operator()(const Fvector& v) override
+	{
+		const float lo[2] = {-0.0135f, -0.002f}, hi[2] = {0.002f, 0.0135f};
+		to_watch.transform_tiny(p[n++], v);
+		if (n < 3)
+			return;
+		n = 0;
+		for (int s = 0; s < 2; ++s)
+			for (int i = 0; i < 3; ++i)
+			{
+				const Fvector &a = p[i], &b = p[(i + 1) % 3];
+				if (a.z >= lo[s] && a.z <= hi[s])
+					out[s].push_back(Fvector2().set(a.x, a.y));
+				const float cut[2] = {lo[s], hi[s]};
+				for (float z : cut)
+					if ((a.z < z) != (b.z < z))
+					{
+						const float t = (z - a.z) / (b.z - a.z);
+						out[s].push_back(Fvector2().set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
+					}
+			}
+	}
+};
+
+// the shortest line from pin a round the points' underside to pin b, gap off them, as n points evenly spaced
+void taut_line(const xr_vector<Fvector2>& sleeve, const Fvector2& a, const Fvector2& b, float gap, int n, Fvector2* line)
+{
+	Fvector2 lo = {flt_max, flt_max}, hi = {-flt_max, -flt_max};
+	for (const Fvector2& q : sleeve)
+	{
+		lo.min(q);
+		hi.max(q);
+	}
+	xr_vector<Fvector2> pts, hull;
+	for (Fvector2 q : sleeve)
+	{
+		Fvector2 d = {q.x - (lo.x + hi.x) * 0.5f, q.y - (lo.y + hi.y) * 0.5f};
+		const float m = _max(d.magnitude(), EPS_L);
+		q.add(d.mul(gap / m));
+		if (q.y < _min(a.y, b.y) - 0.0005f) // the case is over the rest
+			pts.push_back(q);
+	}
+	pts.push_back(a);
+	pts.push_back(b);
+	std::sort(pts.begin(), pts.end(), [](const Fvector2& l, const Fvector2& r) { return l.x != r.x ? l.x < r.x : l.y < r.y; });
+	// the hull's lower half, then its upper one: a and b, the highest, are both on it
+	const auto turn = [](const Fvector2& o, const Fvector2& p, const Fvector2& q) {
+		return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+	};
+	for (int half = 0; half < 2; ++half)
+	{
+		const size_t start = hull.size();
+		for (const Fvector2& q : pts)
+		{
+			while (hull.size() > start + 1 && turn(hull[hull.size() - 2], hull.back(), q) <= 0.f)
+				hull.pop_back();
+			hull.push_back(q);
+		}
+		hull.pop_back();
+		std::reverse(pts.begin(), pts.end());
+	}
+	// anticlockwise so far; from a (on the right) down and round to b is clockwise
+	std::reverse(hull.begin(), hull.end());
+	const auto is = [](const Fvector2& p) { return [&p](const Fvector2& q) { return q.x == p.x && q.y == p.y; }; };
+	std::rotate(hull.begin(), std::find_if(hull.begin(), hull.end(), is(a)), hull.end());
+	const auto end = std::find_if(hull.begin(), hull.end(), is(b));
+	if (end != hull.end())
+		hull.erase(end + 1, hull.end());
+	else
+		hull.push_back(b);
+	float len = 0.f;
+	for (size_t i = 1; i < hull.size(); ++i)
+		len += hull[i].distance_to(hull[i - 1]);
+	size_t k = 1;
+	float passed = 0.f;
+	for (int i = 0; i < n; ++i)
+	{
+		const float want = len * i / (n - 1);
+		while (k + 1 < hull.size() && passed + hull[k].distance_to(hull[k - 1]) < want)
+			passed += hull[k].distance_to(hull[k - 1]), ++k;
+		const float d = _max(hull[k].distance_to(hull[k - 1]), EPS_L), t = clampr((want - passed) / d, 0.f, 1.f);
+		line[i].set(hull[k - 1].x + (hull[k].x - hull[k - 1].x) * t, hull[k - 1].y + (hull[k].y - hull[k - 1].y) * t);
+	}
+	if (g_cfg.debug)
+		Msg("watch: the strap is %.1f mm long", len * 1000.f);
+}
+
+// the watch's model just put on the arm (coop_watch.script)
+void fit_strap(script_attachment* att)
+{
+	arm* A = g_arms[0];
+	IKinematics* W = att && att->renderable.visual ? att->renderable.visual->dcast_PKinematics() : nullptr;
+	if (!A || !W)
+		return;
+	int n = 0;
+	u16 ids[strap_max];
+	for (; n < strap_max; ++n)
+	{
+		string32 name;
+		xr_sprintf(name, "strap_%02d", n);
+		ids[n] = W->LL_BoneID(name);
+		if (ids[n] == BI_NONE)
+			break;
+	}
+	if (n < 3)
+		return; // a model with a strap of one piece
+	Fmatrix place = att->GetOffset();
+	place.mulA_43(bind_model(A->K, A->twist));
+	outline_enum E;
+	E.to_watch.invert(place);
+	const u16 arm_bones[3] = {A->fore, A->twist, A->hand};
+	for (u16 b : arm_bones)
+		A->K->EnumBoneVertices(E, b);
+	if (E.out[0].empty() || E.out[1].empty())
+		return;
+	const Fvector &c0 = W->LL_GetData(ids[0]).bind_transform.c, &c1 = W->LL_GetData(ids[n - 1]).bind_transform.c;
+	const Fvector2 pin[2] = {{c0.x, c0.y}, {c1.x, c1.y}};
+	const float own = hands_values().y, gap = own > -1.f ? own : g_cfg.strap_gap;
+	Fvector2 line[2][strap_max], mid[strap_max], t[strap_max];
+	for (int s = 0; s < 2; ++s)
+		taut_line(E.out[s], pin[0], pin[1], gap, n, line[s]);
+	for (int i = 0; i < n; ++i)
+		mid[i].set((line[0][i].x + line[1][i].x) * 0.5f, (line[0][i].y + line[1][i].y) * 0.5f), t[i] = mid[i];
+	for (int pass = 0; pass < 2; ++pass) // the turns without the outline's corners
+	{
+		Fvector2 was = t[0];
+		for (int i = 1; i + 1 < n; ++i)
+		{
+			const Fvector2 now = t[i];
+			t[i].set((was.x + 2.f * now.x + t[i + 1].x) * 0.25f, (was.y + 2.f * now.y + t[i + 1].y) * 0.25f);
+			was = now;
+		}
+	}
+	for (int i = 0; i < n; ++i)
+	{
+		const Fvector2 &a = t[_max(i - 1, 0)], &b = t[_min(i + 1, n - 1)];
+		Fmatrix& M = g_strap[i];
+		M.identity();
+		M.k.set(line[1][i].x - line[0][i].x, line[1][i].y - line[0][i].y, 0.0155f).normalize(); // leans with a tapering sleeve
+		M.i.set(b.x - a.x, b.y - a.y, 0.f);
+		M.i.mad(M.k, -M.i.dotproduct(M.k)).normalize_safe();
+		M.j.crossproduct(M.k, M.i);
+		M.c.set(mid[i].x, mid[i].y, 0.f);
+		W->LL_GetBoneInstance(ids[i]).set_callback(bctCustom, strap_callback, &M, TRUE);
+	}
+	W->CalculateBones_Invalidate();
+	W->CalculateBones(TRUE);
 }
 
 arm* make_arm(IKinematicsAnimated* model, int side)
@@ -820,6 +1008,8 @@ void on_hands_load(const shared_str& section, IKinematicsAnimated* model, IKinem
 {
 	if (!g_cfg.loaded)
 		load_config();
+	g_hands = section;
+	find_hidden();
 	on_hands_unload();
 	g_arms[1] = make_arm(model, 1); // the right arm is the first model's
 	g_arms[0] = make_arm(model_2, 0);
@@ -1008,8 +1198,6 @@ void update(player_hud* hud, const Fmatrix& cam, Fmatrix& trans, const Fmatrix& 
 				if (to.dotproduct(on_fore.j) > 0.f)
 					axis_rotation(r, Fvector(on_fore.i).normalize_safe(), -g_cfg.full_bend * wr);
 				turn_about(A->L_wrist, r, A->L_wrist.c);
-	g_hands = section;
-	find_hidden();
 			}
 		}
 	}
@@ -1238,6 +1426,7 @@ static int script_mode() { return mode(); }
 // WATCH_FACE must be the same
 static float script_face_frac() { return 0.3f; }
 static float script_blend() { return blend(); }
+static bool script_hidden() { return g_hidden; }
 // the watch's place on l_forearm_twist found from the current hands (coop_watch.script puts the attachment there):
 // position, and rotation as the attachment's degrees (h, p, b)
 static Fvector script_attach_pos() { return g_arms[0] && g_arms[0]->has_auto ? g_arms[0]->O_auto.c : g_cfg.watch_offset.c; }
@@ -1250,6 +1439,7 @@ static Fvector script_attach_rot()
 	return hpb;
 }
 static void script_set_mode(int m);
+static void script_fit_strap(script_attachment* att) { fit_strap(att); }
 
 void script_register(lua_State* L)
 {
@@ -1258,10 +1448,12 @@ void script_register(lua_State* L)
 	[
 		def("mode", &script_mode),
 		def("blend", &script_blend),
+		def("hidden", &script_hidden),
 		def("set_mode", &script_set_mode),
 		def("face_frac", &script_face_frac),
 		def("attach_pos", &script_attach_pos),
-		def("attach_rot", &script_attach_rot)
+		def("attach_rot", &script_attach_rot),
+		def("fit_strap", &script_fit_strap)
 	];
 }
 
@@ -1273,6 +1465,7 @@ public:
 	virtual void Execute(LPCSTR)
 	{
 		load_config();
+		find_hidden();
 		Msg("watch: configs\\coop_watch.ltx %s", g_cfg.loaded ? "loaded" : "missing");
 	}
 };
@@ -1324,6 +1517,3 @@ void register_console_commands()
 	CMD1(CCC_WatchMode, "watch_mode");
 }
 } // namespace hud_watch
-static bool script_hidden() { return g_hidden; }
-		def("hidden", &script_hidden),
-		find_hidden();

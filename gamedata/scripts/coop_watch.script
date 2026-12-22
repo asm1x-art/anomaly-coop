@@ -188,6 +188,7 @@ local function place()
 	att:set_position(pos and vec(pos) or hud_watch.attach_pos())
 	att:set_rotation(rot and vec(rot) or hud_watch.attach_rot())
 	att:set_scale(tonumber(get("scale", c.attach.scale)) or 1)
+	hud_watch.fit_strap(att)
 end
 
 -- console: watch_place re-reads configs\coop_watch.ltx and places the model again (to tune it in the game)
