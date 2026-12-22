@@ -50,17 +50,17 @@ face_turn         = 42
 weapon_pos        = 0, 0, 0
 weapon_rot        = 0, 0, 0
 
-; the full mode: the right hand's index finger lies on the upper right button, the thumb on the lower right one. The
-; buttons' outer faces in the watch's frame (m: x 6 o'clock, y out of the face, z 3 o'clock); the hand's place comes from
+; the full mode: the right hand holds the case between the index finger (the upper right button) and the thumb (the one
+; across the face from it, at the elbow's side), so nothing of the face is covered. The buttons' outer faces in the watch's frame (m: x 6 o'clock, y out of the face, z 3 o'clock); the hand's place comes from
 ; them and from its own fingertips, rhand_rot (deg) is how it is turned
 button_upper      = -0.0091, 0.0290, 0.0230
-button_lower      = 0.0104, 0.0290, 0.0224
-; a press (the left mouse button, the wheel up: the index finger; the wheel down: the thumb): the finger draws back by
-; press_lift, pushes press_depth in (m), all in press_time s; the layer changes at the bottom of the push
-press_time        = 0.22
-press_lift        = 0.005
+button_lower      = 0.0126, 0.0315, -0.0222
+; a press (the left mouse button or the wheel, the same): both fingers open by press_lift, squeeze the case by
+; press_depth (m), all in press_time s; the layer changes at the bottom of the squeeze
+press_time        = 0.16
+press_lift        = 0.002
 press_depth       = 0.001
-rhand_rot         = -14.1, 5.0, -10.0
+rhand_rot         = -13.6, 43.9, 9.9
 ; the hands against the forearm (deg) when the IK holds them
 lwrist_rot        = 0, 0, 0
 rwrist_rot        = 0, 0, 0

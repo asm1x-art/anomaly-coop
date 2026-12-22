@@ -221,13 +221,13 @@ float ease(float t)
 	return t * t * (3.f - 2.f * t);
 }
 
-// ---- the buttons: a finger draws back, pushes the button in and comes to rest on it; what the button does (and its
-// sound, coop_watch.script) comes at the bottom of the push
+// ---- the buttons: the two fingers holding the case open a little, squeeze it and come to rest; what the input does (and
+// its sound, coop_watch.script) comes at the bottom of the squeeze, the same for the click and the wheel
 struct press
 {
-	int finger = -1; // 0 thumb, 1 index
+	bool on = false;
 	float t = 0.f; // of press_time
-	bool done = true; // the button has worked
+	bool done = true; // the input has worked
 	LPCSTR kind = "";
 	int value = 0;
 } g_press;
@@ -241,10 +241,10 @@ void press_work()
 	notify(g_press.kind, g_press.value);
 }
 
-void press_start(int finger, LPCSTR kind, int value)
+void press_start(LPCSTR kind, int value)
 {
 	press_work(); // a quick second input: the first one still counts
-	g_press.finger = finger;
+	g_press.on = true;
 	g_press.t = 0.f;
 	g_press.done = false;
 	g_press.kind = kind;
@@ -255,19 +255,19 @@ void press_start(int finger, LPCSTR kind, int value)
 
 void press_step(float dt)
 {
-	if (g_press.finger < 0)
+	if (!g_press.on)
 		return;
 	g_press.t += dt / g_cfg.press_time;
 	if (g_press.t >= press_bottom)
 		press_work();
 	if (g_press.t >= 1.f)
-		g_press.finger = -1;
+		g_press.on = false;
 }
 
-// how far the finger is from its button, outward (m)
-float press_offset(int finger)
+// how far the fingers are from their buttons, outward (m)
+float press_offset()
 {
-	if (g_press.finger != finger)
+	if (!g_press.on)
 		return 0.f;
 	const float t = g_press.t;
 	if (t < press_back)
@@ -772,7 +772,7 @@ void hand_on_buttons(arm* A, float weight, Fmatrix& hand)
 	{
 		Fvector t = g_cfg.button[f], out;
 		out.set(t.x, 0.f, t.z).normalize_safe();
-		t.mad(out, press_offset(f));
+		t.mad(out, press_offset());
 		inv.transform_tiny(t);
 		float miss = 0.f, swing = 0.f;
 		R->reach(1, f, pose, t, weight, miss, swing);
@@ -1075,7 +1075,7 @@ bool on_key(int cmd, bool press)
 	case kWPN_FIRE:
 		if (g_mode == eFull)
 		{
-			press_start(1, "click", 1);
+			press_start("click", 1);
 			return true;
 		}
 		return false;
@@ -1096,8 +1096,7 @@ bool on_wheel(int direction)
 {
 	if (!g_cfg.loaded || g_mode != eFull)
 		return false;
-	// up: the index finger on the upper button, down: the thumb on the lower one
-	press_start(direction > 0 ? 1 : 0, "wheel", direction > 0 ? 1 : -1);
+	press_start("wheel", direction > 0 ? 1 : -1);
 	return true;
 }
 
@@ -1111,7 +1110,7 @@ void trace(player_hud* hud, const Fmatrix& cam)
 	const int state = i0 ? int(i0->m_parent_hud_item->GetState()) : -1; // the item's state, -1: nothing in the hands
 	if (!g_cfg.debug || !A)
 		return;
-	if (last_w != g_w || last_full != g_full || last_wr != g_wr || g_press.finger >= 0 || last_state != state)
+	if (last_w != g_w || last_full != g_full || last_wr != g_wr || g_press.on || last_state != state)
 		until = Device.dwTimeGlobal + 400;
 	last_w = g_w;
 	last_full = g_full;
@@ -1167,7 +1166,7 @@ void trace(player_hud* hud, const Fmatrix& cam)
 	Msg("watch_trace %u mode=%d w=%.3f full=%.3f wr=%.3f state=%d watch=%.4f,%.4f,%.4f hand=%.4f,%.4f,%.4f rel=%.4f,%.4f,%.4f turn=%.2f finger=%.2f wi=%.2f thumb=%.2f index=%.2f press=%d:%.2f",
 		Device.dwTimeGlobal, int(g_mode), g_w, g_full, g_wr, state, w.x, w.y, w.z, h.x, h.y, h.z,
 		rel.c.x, rel.c.y, rel.c.z, 2.f * acosf(clampr(dot, 0.f, 1.f)) * 180.f / PI, flex,
-		g_wi, gap[0], gap[1], g_press.finger, g_press.t);
+		g_wi, gap[0], gap[1], g_press.on, g_press.t);
 }
 
 float dispersion_factor()
