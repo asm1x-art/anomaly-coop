@@ -25,6 +25,7 @@ bool g_dedicated_server = false;
 extern Fvector4 ps_ssfx_grass_interactive;
 
 ENGINE_API IGame_Persistent* g_pGamePersistent = NULL;
+ENGINE_API float g_watch_face_turn = 0.f; // the wrist watch's picture turned on its screen, radians (watch_screen.ps)
 
 bool IsMainMenuActive()
 {

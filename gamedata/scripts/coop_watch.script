@@ -32,19 +32,6 @@ local function mask_pattern(m)
 	return "^" .. string.gsub(string.gsub(string.gsub(m, "[%^%$%(%)%%%.%[%]%+%-]", "%%%0"), "%*", ".*"), "%?", ".") .. "$"
 end
 
--- the section's lines in their order: { { key, value }, ... }
-local function lines(sec)
-	local t = {}
-	if not INI:section_exist(sec) then
-		return t
-	end
-	for i = 0, INI:line_count(sec) - 1 do
-		local _, k, v = INI:r_line(sec, i, "", "")
-		t[#t + 1] = { k, v }
-	end
-	return t
-end
-
 local function read_cfg()
 	local A = "coop_watch_attach"
 	cfg = {
@@ -68,8 +55,9 @@ local function read_cfg()
 	for m in string.gmatch(INI:r_string_ex(A, "hide_mask") or "", "[^,%s]+") do
 		cfg.hide[#cfg.hide + 1] = mask_pattern(m)
 	end
-	for _, l in ipairs(lines("coop_watch_layers")) do
-		cfg.layers[#cfg.layers + 1] = { id = l[1], def = l[2] == "true" or l[2] == "1" }
+	-- their order is a line of its own: the engine keeps a section's lines sorted by name
+	for id in string.gmatch(INI:r_string_ex("coop_watch_face", "layers") or "", "[^,%s]+") do
+		cfg.layers[#cfg.layers + 1] = { id = id, def = INI:r_bool_ex("coop_watch_layers", id, true) }
 	end
 end
 

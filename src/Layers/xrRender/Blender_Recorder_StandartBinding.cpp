@@ -723,6 +723,7 @@ static class pp_color_grading : public R_constant_setup
 	}
 } pp_color_grading;
 
+extern ENGINE_API float g_watch_face_turn;
 static class cl_pda_params : public R_constant_setup
 {
 	u32 marker;
@@ -733,7 +734,7 @@ static class cl_pda_params : public R_constant_setup
 		float pda_factor = g_pGamePersistent->pda_shader_data.pda_display_factor;
 		float pda_psy_factor = g_pGamePersistent->pda_shader_data.pda_psy_influence;
 		float pda_display_brightness = g_pGamePersistent->pda_shader_data.pda_displaybrightness;
-		RCache.set_c(C, pda_factor, pda_psy_factor, pda_display_brightness, 0.0f);
+		RCache.set_c(C, pda_factor, pda_psy_factor, pda_display_brightness, g_watch_face_turn); // w: watch_screen.ps
 	}
 
 } binder_pda_params;

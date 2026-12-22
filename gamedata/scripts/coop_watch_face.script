@@ -1,9 +1,9 @@
 -- The wrist watch's face (coop_watch.script; the engine draws window() into the watch's screen each frame it needs,
 -- src/xrGame/player_hud_watch.cpp render_screen). The face is a square in the screen's top left, its side
 -- hud_watch.face_frac() of the screen's height; here it is laid out in face units, 0..100 across and down.
---   four arcs at the rim: health (top left, solid), stamina (top right, dashes), the outfit (bottom right, thin),
---   radiation or psi, whichever is worse (bottom left, dots): told apart by place, shape and label, not only colour;
---   the middle: the shown layer (coop_watch.active_layers: time, radar, dose, surge), the wheel of the full mode
+--   four arcs at the rim: the outfit's condition on top (blue), stamina right (yellow), radiation or psi, whichever is
+--   worse, at the bottom (green), health left (red); full = good, the side ones fill upwards, the others to the right;
+--   the middle: the shown layer (coop_watch.active_layers: radar, time, dose, surge), the wheel of the full mode
 --   turns them, the left button steps the layer's own setting.
 
 local C = ui_shelter_style.C
@@ -14,13 +14,16 @@ local function tr(id)
 	return game.translate_string(id)
 end
 
-local ARCS = { -- angles clockwise from 12 o'clock, degrees
-	{ id = "hp", from = 280, to = 350, color = { 232, 72, 64 }, size = 4.2, step = 1.0, gap = 0 },
-	{ id = "st", from = 10, to = 80, color = { 240, 196, 64 }, size = 4.2, step = 1.0, gap = 3 },
-	{ id = "arm", from = 100, to = 170, color = { 80, 160, 240 }, size = 2.4, step = 0.9, gap = 0 },
-	{ id = "rad", from = 190, to = 260, color = { 92, 210, 128 }, size = 2.6, step = 2.6, gap = 0 },
+local ARCS = { -- angles clockwise from 12 o'clock, degrees, from empty to full
+	{ id = "hp", from = 233, to = 307, color = { 232, 64, 56 } },
+	{ id = "st", from = 127, to = 53, color = { 245, 190, 50 } },
+	{ id = "arm", from = 323, to = 397, color = { 72, 160, 245 } },
+	{ id = "rad", from = 217, to = 143, color = { 60, 200, 100 } },
 }
-local R_ARC = 44 -- face units from the middle
+local R_ARC = 45 -- face units from the middle
+local ARC_SIZE, ARC_STEP = 4.6, 1.1
+local R_RADAR = 35 -- the radar's edge
+local GRID = { 130, 190, 200 }
 local RADAR_DOTS = 8
 
 class "coop_watch_face" (CUIScriptWnd)
@@ -75,16 +78,11 @@ function coop_watch_face:Layout()
 	self.arcs = {}
 	for _, a in ipairs(ARCS) do
 		local arc = { def = a, dots = {} }
-		local len = math.rad(a.to - a.from) * R_ARC
-		local n = math.floor(len / a.step)
+		local n = math.floor(math.abs(math.rad(a.to - a.from)) * R_ARC / ARC_STEP)
 		for i = 0, n do
-			local skip = a.gap > 0 and (i % (a.gap + 2) == a.gap + 1)
-			if not skip then
-				local ang = a.from + (a.to - a.from) * i / n
-				local x, y = at(ang, R_ARC)
-				arc.dots[#arc.dots + 1] = { s = self:rect(x - a.size / 2, y - a.size / 2, a.size, a.size, a.color, 255),
-					f = i / n }
-			end
+			local x, y = at(a.from + (a.to - a.from) * i / n, R_ARC)
+			arc.dots[#arc.dots + 1] = { s = self:rect(x - ARC_SIZE / 2, y - ARC_SIZE / 2, ARC_SIZE, ARC_SIZE, a.color, 255),
+				f = i / n }
 		end
 		local lx, ly = at((a.from + a.to) / 2, R_ARC - 9)
 		arc.label = self:text(lx - 10, ly - 4, 20, 8, "s", CGameFont.alCenter, a.color)
@@ -95,8 +93,28 @@ function coop_watch_face:Layout()
 	self.title = self:text(25, 19, 50, 8, "s", CGameFont.alCenter, C.dim)
 	self.big = self:text(20, 38, 60, 14, "l", CGameFont.alCenter, C.text)
 	self.line1 = self:text(20, 53, 60, 8, "m", CGameFont.alCenter, C.dim)
-	self.line2 = self:text(20, 61, 60, 8, "s", CGameFont.alCenter, C.faint)
-	-- the radar: the compass' letters and dots
+	self.line2 = self:text(20, 61, 60, 8, "s", CGameFont.alCenter, C.dim)
+	-- the radar: rings and spokes, the compass' letters, dots
+	self.grid = {}
+	local function mark(x, y, w, h, alpha)
+		self.grid[#self.grid + 1] = self:rect(x - w / 2, y - h / 2, w, h, GRID, alpha)
+	end
+	for ring = 1, 3 do
+		local r = R_RADAR * ring / 3
+		local n = 24 * ring
+		for i = 0, n - 1 do
+			local x, y = at(i * 360 / n, r)
+			mark(x, y, 1, 1, ring == 3 and 230 or 150)
+		end
+	end
+	mark(50, 50, 2 * R_RADAR, 0.7, 150)
+	mark(50, 50, 0.7, 2 * R_RADAR, 150)
+	for i = -14, 14 do
+		local d = i * R_RADAR / 14 * 0.7071
+		mark(50 + d, 50 + d, 0.8, 0.8, 120)
+		mark(50 + d, 50 - d, 0.8, 0.8, 120)
+	end
+	self.clock = self:text(35, 63, 30, 8, "s", CGameFont.alCenter, C.text)
 	self.compass = {}
 	for i, l in ipairs({ "N", "E", "S", "W" }) do
 		self.compass[i] = self:text(0, 0, 8, 7, "s", CGameFont.alCenter, i == 1 and C.bad or C.dim)
@@ -120,11 +138,14 @@ end
 
 function coop_watch_face:SetArc(id, value, label)
 	local arc = self.arcs[id]
-	local warn = value < coop_watch.config().face.arc_warn
+	local warn = value and value < coop_watch.config().face.arc_warn -- nil: nothing to show (no outfit)
+	value = value or -1
 	local blink = warn and (math.floor(time_global() / 400) % 2 == 0)
+	local c = arc.def.color
 	for _, d in ipairs(arc.dots) do
 		local lit = d.f <= value + 0.001
-		d.s:SetTextureColor(argb(arc.def.color, lit and (blink and 120 or 255) or 40))
+		local k = lit and (blink and 0.5 or 1) or 0.3 -- opaque: the squares overlap
+		d.s:SetTextureColor(argb({ c[1] * k, c[2] * k, c[3] * k }, 255))
 	end
 	if label then
 		arc.label:SetText(label)
@@ -136,6 +157,13 @@ function coop_watch_face:ShowRadar(on)
 		t:Show(on)
 	end
 	self.me:Show(on)
+	self.clock:Show(on)
+	for _, g in ipairs(self.grid) do
+		g:Show(on)
+	end
+	for _, a in pairs(self.arcs) do
+		a.label:Show(not on) -- the radar takes their place
+	end
 	for _, d in ipairs(self.dots) do
 		d:Show(false)
 	end
@@ -170,15 +198,18 @@ end
 
 function coop_watch_face:LayerRadar(st)
 	self:ShowRadar(true)
+	self:put(self.line2, 35, 29, 30, 8) -- between the rings; the other layers have it below
 	local range = coop_watch.config().face.radar_range * ({ 1, 2, 0.5 })[st + 1]
-	self.title:SetText(tr("st_coop_watch_layer_radar"))
+	self.title:SetText("")
 	self.big:SetText("")
 	self.line1:SetText("")
 	self.line2:SetText(string.format("%d %s", range, tr("st_coop_watch_m")))
+	local _, _, _, h, m = game.get_game_time():get(0, 0, 0, 0, 0, 0, 0)
+	self.clock:SetText(string.format("%02d:%02d", h, m))
 	local dir = device().cam_dir
 	local yaw = math.atan2(dir.x, dir.z) -- 0 north (+z), clockwise
 	for i, ang in ipairs({ 0, 90, 180, 270 }) do
-		local x, y = at(math.deg(math.rad(ang) - yaw), 31)
+		local x, y = at(math.deg(math.rad(ang) - yaw), R_RADAR - 4)
 		self:put(self.compass[i], x - 4, y - 3.5, 8, 7)
 	end
 	-- the group: the co-op peers in our group on our level
@@ -195,7 +226,7 @@ function coop_watch_face:LayerRadar(st)
 				local dx, dz = p.position.x - me.x, p.position.z - me.z
 				local d = math.sqrt(dx * dx + dz * dz)
 				local a = math.atan2(dx, dz) - yaw
-				local r = math.min(d / range, 1) * 28
+				local r = math.min(d / range, 1) * (R_RADAR - 2)
 				n = n + 1
 				local dot = self.dots[n]
 				local x, y = 50 + r * math.sin(a), 50 - r * math.cos(a)
@@ -244,7 +275,7 @@ function coop_watch_face:Update()
 	self:SetArc("hp", clamp01(a.health))
 	self:SetArc("st", clamp01(a.power))
 	local outfit = a:item_in_slot(7)
-	self:SetArc("arm", outfit and clamp01(outfit:condition()) or 0)
+	self:SetArc("arm", outfit and clamp01(outfit:condition()) or nil)
 	local rad, psy = clamp01(a.radiation), 1 - clamp01(a.psy_health)
 	if psy > rad then
 		self:SetArc("rad", 1 - psy, tr("st_coop_watch_arc_psy"))
@@ -253,6 +284,7 @@ function coop_watch_face:Update()
 	end
 
 	self:ShowRadar(false)
+	self:put(self.line2, 20, 61, 60, 8)
 	local layers = coop_watch.active_layers()
 	local id = coop_watch.current_layer()
 	local st = id and coop_watch.layer_state(id) or 0
