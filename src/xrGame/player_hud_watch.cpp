@@ -68,7 +68,7 @@ struct config
 	float face_roll = 0.f; // radians
 	float case_back = 0.f, case_sink = 0.f, sleeve_lift = 0.f; // the case's back over the watch's axis; how deep it may
 	// press into the sleeve; how far the sleeve may lift the watch
-	float strap_gap = 0.f; // the strap's inner side over the sleeve
+	float strap_gap = 0.f, strap_lean = 0.f; // the strap's inner side over the sleeve; its most lean across, edge to edge
 	xr_map<shared_str, Fvector2> hands; // [coop_watch_hands_<section>] lift, strap_gap (-1: none given)
 	// worn (a weapon in the hands, the watch down): the hand stays on the weapon as the animation has it, the forearm
 	// swings about the hand's joint by idle_swing (round the eye's up and right axes, radians) and the watch rolls about
@@ -186,6 +186,7 @@ void load_config()
 	c.case_back = read_float(ini, S, "case_back", 0.0185f);
 	c.case_sink = read_float(ini, S, "case_sink", 0.0015f);
 	c.strap_gap = read_float(ini, S, "strap_gap", 0.0008f);
+	c.strap_lean = read_float(ini, S, "strap_lean", 0.005f);
 	for (const CInifile::Sect& s : ini.sections())
 	{
 		LPCSTR name = s.Name.c_str();
@@ -817,6 +818,23 @@ void taut_line(const xr_vector<Fvector2>& sleeve, const Fvector2& a, const Fvect
 		Msg("watch: the strap is %.1f mm long", len * 1000.f);
 }
 
+// how far along n from c the line is
+float line_off(const Fvector2& c, const Fvector2& n, const Fvector2* line, int count)
+{
+	float best = flt_max;
+	for (int i = 0; i + 1 < count; ++i)
+	{
+		const Fvector2 a = {line[i].x - c.x, line[i].y - c.y}, d = {line[i + 1].x - line[i].x, line[i + 1].y - line[i].y};
+		const float den = n.x * d.y - n.y * d.x;
+		if (_abs(den) < 1e-9f)
+			continue;
+		const float h = (a.x * d.y - a.y * d.x) / den, u = (a.x * n.y - a.y * n.x) / den;
+		if (u > -0.01f && u < 1.01f && _abs(h) < _abs(best))
+			best = h;
+	}
+	return best == flt_max ? 0.f : best;
+}
+
 // the watch's model just put on the arm (coop_watch.script)
 void fit_strap(script_attachment* att)
 {
@@ -866,9 +884,21 @@ void fit_strap(script_attachment* att)
 	for (int i = 0; i < n; ++i)
 	{
 		const Fvector2 &a = t[_max(i - 1, 0)], &b = t[_min(i + 1, n - 1)];
+		// the two slices' lines straight out of the strap here: it leans with a tapering sleeve, but does not skew, and
+		// past strap_lean the lower side stays off the sleeve
+		Fvector2 out = {a.y - b.y, b.x - a.x};
+		out.normalize_safe();
+		float off[2] = {0.f, 0.f};
+		if (i > 0 && i + 1 < n)
+			for (int s = 0; s < 2; ++s)
+				off[s] = line_off(mid[i], out, line[s], n);
+		const float low = _max(off[0], off[1]) - g_cfg.strap_lean;
+		off[0] = _max(off[0], low);
+		off[1] = _max(off[1], low);
+		mid[i].add(Fvector2(out).mul((off[0] + off[1]) * 0.5f));
 		Fmatrix& M = g_strap[i];
 		M.identity();
-		M.k.set(line[1][i].x - line[0][i].x, line[1][i].y - line[0][i].y, 0.0155f).normalize(); // leans with a tapering sleeve
+		M.k.set(out.x * (off[1] - off[0]), out.y * (off[1] - off[0]), 0.0155f).normalize();
 		M.i.set(b.x - a.x, b.y - a.y, 0.f);
 		M.i.mad(M.k, -M.i.dotproduct(M.k)).normalize_safe();
 		M.j.crossproduct(M.k, M.i);
