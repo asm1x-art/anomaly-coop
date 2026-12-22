@@ -1,7 +1,7 @@
 r"""The wrist watch's game model (scripts\coop_watch.script, src\xrGame\player_hud_watch.h) from the Blender work:
   python tools\watch\make_watch.py [--assets X:\coop\assets\watch]
-Reads <assets>\watch_mesh.npz (the low poly body and the screen disk, already in X-Ray's frame and metres: Blender
-script 13_export.py) and the bakes <assets>\tex\watch_diffuse.png, watch_normal.png (tangent space, OpenGL),
+Reads <assets>\watch_mesh.npz (the low poly body, already in X-Ray's frame and metres: Blender script 13_export.py;
+its screen disk is not used, it sat 3.3 mm off the bezel's centre) and the bakes <assets>\tex\watch_diffuse.png, watch_normal.png (tangent space, OpenGL),
 watch_rough.png; writes into this worktree's gamedata:
   meshes\dynamics\coop\coop_watch.ogf        body (models\model) + screen (watch_screen: the face UI's picture)
   textures\coop\coop_watch.dds               colour, the strap's colours taken out (the source's painted spots)
@@ -30,12 +30,37 @@ a = ap.parse_args()
 
 HEAD_Y = 0.0151  # m: above this (toward the face) is the watch's case, below the strap
 GLOSS_MAX = 0.6
-RING_R = 0.0188  # m from the screen's axis: the bezel's inner wall, painted with the source's face
+# the display, fitted to the body's bezel (circles through its crest and inner wall every 2 deg, a plane through the
+# crest: r 19.1 and 18.5 mm, the same centre within 0.06 mm, level within 0.05 deg)
+BEZEL = (0.00075, 0.0)  # m: x, z of the bezel's axis
+SCREEN_R = 0.0186  # the edge just inside the bezel's inner wall, no gap at its foot
+SCREEN_Y = 0.0308  # just above the glass left in the body (30.6), below the crest (31.3)
+WALL_R = 0.0190  # the inner wall up to here: painted with the source's face
 GLASS = (12, 15, 18)
 
 d = np.load(os.path.join(a.assets, "watch_mesh.npz"))
 body = [d["body_" + k] for k in ("P", "N", "UV", "I")]
-screen = [d["screen_" + k] for k in ("P", "N", "UV", "I")]
+# the scan's lumps under the display (its painted face, in relief) would come through it
+rv = np.hypot(body[0][:, 0] - BEZEL[0], body[0][:, 2] - BEZEL[1])
+under = (rv < SCREEN_R - 0.0005) & (body[0][:, 1] > 0.029)
+body[3] = body[3][~under[body[3]].all(1)]
+# the display: u toward 3 o'clock, v toward 6 o'clock, 0..1 over the face's square
+RIM = 64
+t = np.arange(RIM) * 2 * np.pi / RIM
+disk = np.concatenate([[[0.0, 0.0]], np.stack([np.sin(t), -np.cos(t)], 1)])  # right, down
+sp = np.stack([BEZEL[0] + disk[:, 1] * SCREEN_R, np.full(RIM + 1, SCREEN_Y), BEZEL[1] + disk[:, 0] * SCREEN_R], 1)
+si = np.stack([np.zeros(RIM, int), 1 + np.arange(RIM), 1 + (np.arange(RIM) + 1) % RIM], 1)
+old = [d["screen_" + k] for k in ("P", "N", "UV", "I")]
+
+
+def winding(p, i):
+    return np.sign(np.cross(p[i[0, 1]] - p[i[0, 0]], p[i[0, 2]] - p[i[0, 0]])[1])
+
+
+if winding(sp, si) != winding(old[0], old[3]):
+    si = si[:, [0, 2, 1]]
+screen = [sp.astype(old[0].dtype), np.tile([0, 1, 0], (RIM + 1, 1)).astype(old[1].dtype),
+          (disk * 0.5 + 0.5).astype(old[2].dtype), si.astype(old[3].dtype)]
 work = os.path.join(a.assets, "game")
 os.makedirs(work, exist_ok=True)
 
@@ -58,15 +83,24 @@ grey = np.clip(lum[..., None] * strap_tint[None, None, :], 0, 255)
 # coloured spots on the strap -> its own grey; the case keeps its colours (buttons, marks)
 w = np.clip((sat - 25) / 30, 0, 1)[..., None] * mask[..., None]
 col = col * (1 - w) + grey * w
-# the source's painted face around the live screen (arcs, a clock) on the bezel's inner wall: dark glass there
-sc = screen[0].mean(0)
-fc = P[I].mean(1)
-rr = np.hypot(fc[:, 0] - sc[0], fc[:, 2] - sc[2])
-ring = Image.new("L", (S, S), 0)
-draw = ImageDraw.Draw(ring)
-for tri in I[(rr < RING_R) & (fc[:, 1] > HEAD_Y)]:
-    draw.polygon([(float(UV[v, 0] * S), float(UV[v, 1] * S)) for v in tri], fill=255)
-ring = np.asarray(ring.filter(ImageFilter.MaxFilter(9))) > 0
+# the source's painted face (arcs, a clock) left on the bezel's inner wall: dark glass there, texel by texel (the
+# triangles reach over the crest)
+ring = np.zeros((S, S), bool)
+for tri in I[(rv[I].min(1) < WALL_R) & (P[I][:, :, 1].min(1) > HEAD_Y)]:
+    u, v = UV[tri, 0] * S, UV[tri, 1] * S
+    x0, x1 = max(int(u.min()) - 1, 0), min(int(u.max()) + 2, S)
+    y0, y1 = max(int(v.min()) - 1, 0), min(int(v.max()) + 2, S)
+    det = (v[1] - v[2]) * (u[0] - u[2]) + (u[2] - u[1]) * (v[0] - v[2])
+    if x1 <= x0 or y1 <= y0 or abs(det) < 1e-9:
+        continue
+    gx, gy = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+    wa = ((v[1] - v[2]) * (gx - u[2]) + (u[2] - u[1]) * (gy - v[2])) / det
+    wb = ((v[2] - v[0]) * (gx - u[2]) + (u[0] - u[2]) * (gy - v[2])) / det
+    wc = 1 - wa - wb
+    p = wa[..., None] * P[tri[0]] + wb[..., None] * P[tri[1]] + wc[..., None] * P[tri[2]]
+    r = np.hypot(p[..., 0] - BEZEL[0], p[..., 2] - BEZEL[1])
+    inside = np.minimum(np.minimum(wa, wb), wc) > -0.15  # a texel's margin over the seams
+    ring[y0:y1, x0:x1] |= inside & (r < WALL_R)
 col[ring] = GLASS
 Image.fromarray(np.clip(col + 0.5, 0, 255).astype(np.uint8)).save(os.path.join(work, "coop_watch.png"))
 
