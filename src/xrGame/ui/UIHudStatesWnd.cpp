@@ -267,6 +267,9 @@ void CUIHudStatesWnd::UpdateHealth(CActor* actor)
 	//		m_timer_1sec = Device.dwTimeGlobal;
 	//	}
 
+	// the bars' frame goes with them
+	m_back->Show(m_ui_health_bar_show || m_ui_stamina_bar_show || m_ui_psy_bar_show);
+
 	// Health bar
 	if (m_ui_health_bar_show == false)
 	{
